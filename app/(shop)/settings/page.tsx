@@ -11,7 +11,7 @@ export default async function SettingsPage() {
   const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   return (
     <SettingsForm
-      shop={{ name: shop.name, cash_budget: shop.cash_budget, language: shop.language, open_to_joint_orders: shop.open_to_joint_orders }}
+      shop={{ name: shop.name, cash_budget: shop.cash_budget, language: shop.language, open_to_joint_orders: shop.open_to_joint_orders, lat: shop.lat ?? null, lng: shop.lng ?? null, market_radius_km: Number(shop.market_radius_km) || 3 }}
       account={{ username, is_demo: shop.is_demo, owner_phone: shop.owner_phone }}
       status={{
         store: store.kind,

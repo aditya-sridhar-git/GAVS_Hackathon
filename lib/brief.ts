@@ -14,7 +14,13 @@ export function stockCheckAsks(snap: ShopSnapshot, n = 3): string[] {
     .map((r) => r.sku.name);
 }
 
-export function composeBrief(snap: ShopSnapshot, format: "whatsapp" | "web" = "whatsapp"): string {
+export interface BriefMarket {
+  deals: number;
+  saving: number;
+  requests: number;
+}
+
+export function composeBrief(snap: ShopSnapshot, format: "whatsapp" | "web" = "whatsapp", market?: BriefMarket | null): string {
   const hi = snap.shop.language === "hi";
   const b = (s: string) => (format === "whatsapp" ? `*${s}*` : s);
   const lines: string[] = [];
@@ -56,10 +62,20 @@ export function composeBrief(snap: ShopSnapshot, format: "whatsapp" | "web" = "w
     lines.push(hi ? `🧾 Suggested order: ${snap.plan.lines.length} items, ${inr(snap.plan.total)} (budget ${inr(snap.budget.available)})` : `🧾 Suggested order: ${snap.plan.lines.length} items, ${inr(snap.plan.total)} (budget ${inr(snap.budget.available)})`);
   }
 
+  if (market && (market.requests > 0 || market.deals > 0)) {
+    lines.push("");
+    if (market.requests > 0) lines.push(hi ? `🤝 ${market.requests} dukaan aapka stock khareedna chahti hain. Market mein dekhein.` : `🤝 ${market.requests} request${market.requests > 1 ? "s" : ""} from nearby shops for your stock. Check Market.`);
+    if (market.deals > 0) lines.push(hi ? `🤝 Paas ki dukaanon mein ${market.deals} sasta deal, ${inr(market.saving)} bachat.` : `🤝 ${market.deals} deal${market.deals > 1 ? "s" : ""} from nearby shops, save ${inr(market.saving)}.`);
+  }
+
   const asks = stockCheckAsks(snap);
   if (asks.length) {
     lines.push("");
     lines.push(hi ? `🔢 Inka stock gin ke batayein: ${asks.join(", ")}` : `🔢 Quick count please: ${asks.join(", ")}`);
   }
   return lines.join("\n").replace(/\*\*/g, "*");
+}
+
+export function briefMarket(m: { recommendations: { saving: number }[]; incoming: unknown[] } | null): BriefMarket | null {
+  return m ? { deals: m.recommendations.length, saving: m.recommendations.reduce((s, r) => s + r.saving, 0), requests: m.incoming.length } : null;
 }

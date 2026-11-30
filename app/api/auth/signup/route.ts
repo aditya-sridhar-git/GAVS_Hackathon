@@ -23,6 +23,8 @@ const Body = z.object({
   pincode: z.string().trim().regex(/^[1-9]\d{5}$/, "Enter a 6-digit PIN code"),
   cash_budget: z.number().int().min(500, "Budget looks too low").max(10_000_000),
   language: z.enum(["en", "hi"]),
+  lat: z.number().min(-90).max(90).nullable().optional(),
+  lng: z.number().min(-180).max(180).nullable().optional(),
   suppliers: z
     .array(z.object({ type: z.enum(["fmcg", "snacks", "dairy", "wholesale"]), name: z.string().trim().max(80).optional(), visit_days: z.array(z.number().int().min(0).max(6)).max(7) }))
     .max(8)
@@ -53,6 +55,9 @@ export async function POST(req: Request) {
       cash_budget: b.cash_budget,
       language: b.language,
       open_to_joint_orders: true,
+      lat: b.lat ?? null,
+      lng: b.lng ?? null,
+      market_radius_km: 3,
       is_demo: false,
       link_code: null,
       link_code_expires: null,

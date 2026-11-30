@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { SeedData, Store } from "./store";
-import type { AgentRun, AppUser, Distributor, Order, OrderStatus, Shop, Sku } from "../types";
+import type { ListingFilter, SeedData, Store } from "./store";
+import type { AgentRun, AppUser, DealStatus, Distributor, Listing, MarketDeal, Order, OrderStatus, Shop, Sku } from "../types";
 
 // Server-only. Uses the service-role key; every table has RLS enabled with no
 // public policies, so the anon key can read nothing. Never import from a client component.
@@ -155,6 +155,58 @@ export class SupabaseStore implements Store {
     return (data ?? []).length > 0;
   }
 
+  async listListings(f: ListingFilter = {}) {
+    let q = this.db.from("market_listings").select("*").order("created_at", { ascending: false }).limit(500);
+    if (f.sellerIds) q = q.in("seller_shop_id", f.sellerIds);
+    if (f.status) q = q.eq("status", f.status);
+    const { data, error } = await q;
+    if (error) throw new Error(`market_listings: ${error.message}`);
+    return (data ?? []) as Listing[];
+  }
+  async getListing(id: string) {
+    const { data, error } = await this.db.from("market_listings").select("*").eq("id", id).maybeSingle();
+    if (error) throw new Error(error.message);
+    return (data as Listing) ?? null;
+  }
+  async addListing(l: Listing) {
+    await this.insert("market_listings", [l]);
+  }
+  async updateListing(id: string, patch: Partial<Listing>, expect: Partial<Pick<Listing, "status" | "qty_available">> = {}) {
+    const { id: _ignore, ...rest } = patch;
+    let q = this.db.from("market_listings").update(rest).eq("id", id);
+    if (expect.status !== undefined) q = q.eq("status", expect.status);
+    if (expect.qty_available !== undefined) q = q.eq("qty_available", expect.qty_available);
+    const { data, error } = await q.select("id");
+    if (error) throw new Error(error.message);
+    return (data ?? []).length > 0;
+  }
+  async listDeals(shopId: string) {
+    const { data, error } = await this.db
+      .from("market_deals")
+      .select("*")
+      .or(`buyer_shop_id.eq.${shopId},seller_shop_id.eq.${shopId}`)
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (error) throw new Error(`market_deals: ${error.message}`);
+    return (data ?? []) as MarketDeal[];
+  }
+  async getDeal(id: string) {
+    const { data, error } = await this.db.from("market_deals").select("*").eq("id", id).maybeSingle();
+    if (error) throw new Error(error.message);
+    return (data as MarketDeal) ?? null;
+  }
+  async addDeal(x: MarketDeal) {
+    await this.insert("market_deals", [x]);
+  }
+  async updateDeal(id: string, patch: Partial<MarketDeal>, expectStatus?: DealStatus) {
+    const { id: _ignore, ...rest } = patch;
+    let q = this.db.from("market_deals").update(rest).eq("id", id);
+    if (expectStatus) q = q.eq("status", expectStatus);
+    const { data, error } = await q.select("id");
+    if (error) throw new Error(error.message);
+    return (data ?? []).length > 0;
+  }
+
   async addAgentRun(r: AgentRun) {
     await this.insert("agent_runs", [r]);
   }
@@ -175,6 +227,13 @@ export class SupabaseStore implements Store {
     if (error) throw new Error(`resetDemo: ${error.message}`);
     const ids = [...new Set([...(demoRows ?? []).map((r: { id: string }) => r.id), ...data.shops.map((s) => s.id)])];
     if (ids.length) {
+      // Market rows first (they reference shops on both sides), then children, then the demo shops.
+      for (const [t, cols] of [["market_deals", ["buyer_shop_id", "seller_shop_id"]], ["market_listings", ["seller_shop_id"]]] as const) {
+        for (const c of cols) {
+          const { error: e } = await this.db.from(t).delete().in(c, ids);
+          if (e) throw new Error(`resetDemo ${t}: ${e.message}`);
+        }
+      }
       // Children first, then the demo shops themselves. Real shops are never matched.
       for (const t of ["agent_runs", "orders", "credit_ledger", "stock_events", "batches", "bills", "sku_aliases", "custom_skus", "distributors", "app_users"]) {
         const { error: e } = await this.db.from(t).delete().in("shop_id", ids);
@@ -192,15 +251,21 @@ export class SupabaseStore implements Store {
     await this.insert("stock_events", data.events);
     await this.insert("credit_ledger", data.credit);
     await this.insert("orders", data.orders);
+    await this.insert("market_listings", data.listings);
+    await this.insert("market_deals", data.deals);
   }
 
   private schemaOk = false;
   async checkSchema() {
     if (this.schemaOk) return;
-    const a = await this.db.from("shops").select("id,is_demo,link_code,link_code_expires").limit(1);
+    const a = await this.db.from("shops").select("id,is_demo,link_code,link_code_expires,lat,lng,market_radius_km").limit(1);
     if (a.error) throw new Error(`schema: ${a.error.message}`);
     const b = await this.db.from("app_users").select("id").limit(1);
     if (b.error) throw new Error(`schema: ${b.error.message}`);
+    const c = await this.db.from("market_deals").select("id").limit(1);
+    if (c.error) throw new Error(`schema: ${c.error.message}`);
+    const d = await this.db.from("market_listings").select("id").limit(1);
+    if (d.error) throw new Error(`schema: ${d.error.message}`);
     this.schemaOk = true;
   }
 }

@@ -1,0 +1,25 @@
+import { after } from "next/server";
+import { z } from "zod";
+import { getStore } from "@/lib/db";
+import { errorResponse } from "@/lib/http";
+import { notifyDeal } from "@/lib/market-notify";
+import { decideDeal } from "@/lib/marketplace";
+import { shopOr401 } from "@/lib/session";
+
+const Body = z.object({ action: z.enum(["accept", "decline", "cancel"]) });
+
+/** Seller accepts/declines; buyer cancels. Accepting moves stock and charges the buyer's budget. */
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const s = await shopOr401();
+  if ("error" in s) return s.error;
+  try {
+    const { id } = await params;
+    const { action } = Body.parse(await req.json());
+    const store = getStore();
+    const deal = await decideDeal(store, s.shop.id, id, action);
+    if (action !== "cancel") after(() => notifyDeal(store, deal, action === "accept" ? "accepted" : "declined"));
+    return Response.json({ deal });
+  } catch (e) {
+    return errorResponse(e);
+  }
+}

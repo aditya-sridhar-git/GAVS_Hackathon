@@ -74,7 +74,8 @@ export function computeSkuStats(
     if (e.type === "level") tl.push({ t, kind: "obs", qty: e.qty, stockout: false });
     else if (e.type === "stockout") tl.push({ t, kind: "obs", qty: 0, stockout: true });
     else if (e.type === "sale") tl.push({ t, kind: "sale", qty: e.qty });
-    else if (e.type === "writeoff") tl.push({ t, kind: "waste", qty: e.qty });
+    // Units sold to a neighbour leave the shelf like waste: they don't count as customer demand.
+    else if (e.type === "writeoff" || e.type === "transfer_out") tl.push({ t, kind: "waste", qty: e.qty });
   }
   tl.sort((a, b) => a.t - b.t || (a.kind === "in" ? -1 : 1));
 

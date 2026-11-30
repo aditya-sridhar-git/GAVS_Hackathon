@@ -60,7 +60,7 @@ describe("demo reset never touches real shops", () => {
     await store.resetDemo(generateSeed());
     const real: Shop = {
       id: "shop_real", name: "Real Kirana", owner_name: "Asha", owner_phone: null, locality: "", pincode: "560001", region: "south",
-      cluster_id: "pin-560001", cash_budget: 9000, language: "en", open_to_joint_orders: true, is_demo: false, link_code: null, link_code_expires: null,
+      cluster_id: "pin-560001", cash_budget: 9000, language: "en", open_to_joint_orders: true, lat: null, lng: null, market_radius_km: 3, is_demo: false, link_code: null, link_code_expires: null,
       created_at: new Date().toISOString(),
     };
     await store.createShop(real, []);
@@ -70,7 +70,7 @@ describe("demo reset never touches real shops", () => {
     await store.resetDemo(generateSeed());
 
     const shops = await store.listShops();
-    expect(shops.filter((s) => s.is_demo)).toHaveLength(3);
+    expect(shops.filter((s) => s.is_demo)).toHaveLength(4);
     expect(shops.find((s) => s.id === real.id)).toBeTruthy();
     expect(await store.findUserByUsername("asha")).toBeTruthy();
     expect(await store.listEvents(real.id)).toHaveLength(1);

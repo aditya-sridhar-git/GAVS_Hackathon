@@ -1,16 +1,17 @@
 import { ArrowRightLeft, CheckCheck, History, Users } from "lucide-react";
+import Link from "next/link";
 import { CreateDraftButton } from "@/components/actions";
 import { CountUp } from "@/components/count-up";
 import { OrderCard } from "@/components/order-card";
 import { Badge, Card, Empty, SectionTitle } from "@/components/ui";
-import { clusterSnapshots, findJointOpportunities, findTransferOffers } from "@/lib/cluster";
+import { findJointOpportunities, findTransferOffers, nearbySnapshots } from "@/lib/cluster";
 import { getStore } from "@/lib/db";
 import { requireShop } from "@/lib/session";
 import { inr } from "@/lib/util";
 
 export default async function OrdersPage() {
   const shop = await requireShop();
-  const snaps = await clusterSnapshots(getStore(), shop.cluster_id);
+  const snaps = await nearbySnapshots(getStore(), shop);
   const snap = snaps.find((s) => s.shop.id === shop.id);
   if (!snap) return null;
 
@@ -81,7 +82,16 @@ export default async function OrdersPage() {
 
       {transfers.length > 0 && (
         <Card delay={240}>
-          <SectionTitle icon={ArrowRightLeft}>Pass on before expiry</SectionTitle>
+          <SectionTitle
+            icon={ArrowRightLeft}
+            right={
+              <Link href="/market" className="text-xs font-medium text-brand">
+                List on market →
+              </Link>
+            }
+          >
+            Pass on before expiry
+          </SectionTitle>
           <ul className="space-y-2">
             {transfers.slice(0, 5).map((t) => (
               <li key={t.sku_id + t.to_shop} className="flex items-center gap-3 rounded-2xl bg-surface-2 px-3 py-2.5 text-sm">

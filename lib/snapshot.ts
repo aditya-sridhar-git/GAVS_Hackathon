@@ -14,7 +14,7 @@ import {
 import { budgetView, type BudgetView } from "./guardrails";
 import { planReorder, type ReorderPlan } from "./reorder";
 import { SkuMatcher } from "./sku-match";
-import type { Batch, CreditEntry, Distributor, Festival, Order, Shop, Sku, SkuAlias, StockEvent } from "./types";
+import { isMarketOrder, type Batch, type CreditEntry, type Distributor, type Festival, type Order, type Shop, type Sku, type SkuAlias, type StockEvent } from "./types";
 import { DAY_MS, groupBy, round } from "./util";
 
 /** Beyond this, unsold units are "slow stock", not an expiry emergency. */
@@ -176,7 +176,8 @@ export function computeSnapshot(input: {
   const pendingQty = new Map<string, number>();
   const inTransitSince = now.getTime() - 3 * DAY_MS;
   for (const o of orders) {
-    const counts = o.status === "pending_approval" || (o.status === "approved" && Date.parse(o.decided_at ?? o.created_at) >= inTransitSince);
+    // Market purchases arrive as a batch at once, so they're never "in transit".
+    const counts = !isMarketOrder(o) && (o.status === "pending_approval" || (o.status === "approved" && Date.parse(o.decided_at ?? o.created_at) >= inTransitSince));
     if (!counts) continue;
     for (const it of o.items) pendingQty.set(it.sku_id, (pendingQty.get(it.sku_id) ?? 0) + it.qty);
   }

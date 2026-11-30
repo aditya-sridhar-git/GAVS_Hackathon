@@ -41,7 +41,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
       <Link href="/" className="inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink">
         <ArrowLeft className="h-4 w-4" /> Dukaan Saathi
       </Link>
-      <span className="rise mt-6 inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-xs text-ink-2">
+      <span className="rise mt-6 inline-flex items-center gap-2 rounded-full paper px-3 py-1 text-xs text-ink-2">
         <span className="h-1.5 w-1.5 rounded-full bg-series-1" /> For distributors &amp; brands
         {area && <span className="text-ink-3">· {area.locality.replace(/ \d+\w* Block$/, "")} {area.pincode}</span>}
       </span>

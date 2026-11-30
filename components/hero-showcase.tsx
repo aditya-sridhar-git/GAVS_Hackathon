@@ -56,14 +56,14 @@ export function HeroShowcase() {
       <div className="origin-center scale-[0.6] [perspective:1600px] sm:scale-[0.82] lg:scale-100">
         <div ref={stage} className="relative h-[520px] w-[252px] [transform-style:preserve-3d]" style={{ transform: "rotateX(7deg) rotateY(-16deg)" }}>
           {/* Glow + ground shadow behind the phone */}
-          <div className="absolute -inset-24 rounded-full bg-[radial-gradient(circle,rgba(52,211,153,0.35),rgba(34,211,238,0.12)_45%,transparent_70%)] blur-2xl" style={z(-180)} />
-          <div className="absolute -bottom-16 left-1/2 h-10 w-72 -translate-x-1/2 rounded-[50%] bg-black/70 blur-2xl" style={z(-120)} />
+          <div className="absolute -inset-24 rounded-full bg-[radial-gradient(circle,rgba(52,211,153,0.35),rgba(240,120,42,0.10)_45%,transparent_70%)] blur-2xl" style={z(-180)} />
+          <div className="absolute -bottom-16 left-1/2 h-10 w-72 -translate-x-1/2 rounded-[50%] bg-navy/30 blur-2xl" style={z(-120)} />
 
           <Phone />
 
           {/* Floating moments */}
           <Layer className="-left-[150px] top-[96px]" depth={150} delay="0s">
-            <div className="w-[220px] rounded-3xl border border-white/10 bg-[#151a21] p-3.5 shadow-[0_30px_60px_-20px_rgba(0,0,0,0.9)]">
+            <div className="w-[220px] rounded-3xl bg-white p-3.5 shadow-[0_30px_60px_-24px_rgba(14,47,63,0.45)]">
               <div className="flex items-start gap-3">
                 <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-critical-soft text-critical">
                   <div className="text-center leading-none">
@@ -81,22 +81,22 @@ export function HeroShowcase() {
           </Layer>
 
           <Layer className="-right-[214px] top-[14px]" depth={200} delay="1.1s">
-            <div className="w-[236px] rounded-3xl border border-white/10 bg-[#0d1512] p-3 shadow-[0_30px_60px_-20px_rgba(0,0,0,0.9)]">
+            <div className="w-[236px] rounded-3xl bg-[#efe7dc] p-3 shadow-[0_30px_60px_-24px_rgba(14,47,63,0.45)]">
               <div className="mb-2 flex items-center gap-2 px-1 text-[11px] text-ink-3">
                 <span className="grid h-5 w-5 place-items-center rounded-full bg-[#25d366]">
                   <MessageCircle className="h-3 w-3 text-[#04140d]" />
                 </span>
                 WhatsApp · Dukaan Saathi
               </div>
-              <div className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-[#005c4b] px-3 py-1.5 text-[12.5px] text-[#e9fdf6]">Maggi khatam ho gaya 🙏</div>
-              <div className="mt-1.5 w-fit max-w-[90%] rounded-2xl rounded-bl-sm bg-[#1f2c33] px-3 py-1.5 text-[12.5px] text-[#e9edef]">
+              <div className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-[#dcf8c6] px-3 py-1.5 text-[12.5px] text-[#1f2c22]">Maggi khatam ho gaya 🙏</div>
+              <div className="mt-1.5 w-fit max-w-[90%] rounded-2xl rounded-bl-sm bg-white px-3 py-1.5 text-[12.5px] text-[#1f2c22]">
                 Noted ✅ 96 pcs added to Thursday&apos;s draft. Reply <b>HAAN</b> to approve.
               </div>
             </div>
           </Layer>
 
           <Layer className="-right-[196px] bottom-[70px]" depth={110} delay="2.2s">
-            <div className="flex w-[210px] items-center gap-3 rounded-3xl border border-good/25 bg-[#111a16] p-3.5 shadow-[0_30px_60px_-20px_rgba(0,0,0,0.9)]">
+            <div className="flex w-[210px] items-center gap-3 rounded-3xl bg-white p-3.5 shadow-[0_30px_60px_-24px_rgba(14,47,63,0.45)]">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-good-soft text-good-text">
                 <CheckCheck className="h-5 w-5" />
               </span>
@@ -108,7 +108,7 @@ export function HeroShowcase() {
           </Layer>
 
           <Layer className="-left-[96px] bottom-[34px]" depth={230} delay="0.6s">
-            <div className="rounded-full border border-white/10 bg-[#1a1e26] px-3.5 py-2 text-xs shadow-[0_20px_40px_-15px_rgba(0,0,0,0.9)]">
+            <div className="rounded-full bg-white px-3.5 py-2 text-xs shadow-[0_20px_40px_-18px_rgba(14,47,63,0.45)]">
               🪔 Festival demand <b className="text-brand">×1.8</b>
             </div>
           </Layer>
@@ -131,9 +131,9 @@ function Layer({ className, depth, delay, children }: { className: string; depth
 /** A miniature of the real dashboard. */
 function Phone() {
   return (
-    <div className="absolute inset-0 rounded-[2.6rem] bg-gradient-to-b from-[#2a2f38] to-[#14171c] p-[7px] shadow-[0_50px_100px_-30px_rgba(0,0,0,0.95)]" style={z(0)}>
-      <div className="relative h-full w-full overflow-hidden rounded-[2.2rem] bg-[#0a0c10] ring-1 ring-white/5">
-        <div className="absolute inset-0 bg-[radial-gradient(18rem_10rem_at_100%_0%,rgba(34,211,238,0.12),transparent),radial-gradient(16rem_10rem_at_0%_0%,rgba(52,211,153,0.12),transparent)]" />
+    <div className="absolute inset-0 rounded-[2.6rem] bg-gradient-to-b from-[#1d4458] to-[#0e2f3f] p-[7px] shadow-[0_50px_100px_-30px_rgba(14,47,63,0.6)]" style={z(0)}>
+      <div className="relative h-full w-full overflow-hidden rounded-[2.2rem] bg-bg ring-1 ring-white/5">
+        <div className="absolute inset-0 bg-[radial-gradient(18rem_10rem_at_100%_0%,rgba(240,120,42,0.10),transparent),radial-gradient(16rem_10rem_at_0%_0%,rgba(30,159,98,0.14),transparent)]" />
         <div className="relative px-3.5 pt-3 text-[10px]">
           {/* status bar + notch */}
           <div className="flex items-center justify-between text-[9px] font-semibold text-ink-2">
@@ -145,7 +145,7 @@ function Phone() {
           <div className="mt-3 text-[9px] text-ink-3">Wednesday, 18 Nov</div>
           <div className="text-[15px] font-semibold leading-tight">Namaste, Rajesh 🙏</div>
 
-          <div className="mt-2.5 rounded-2xl border border-critical/30 bg-[radial-gradient(14rem_6rem_at_0%_0%,rgba(242,107,107,0.2),transparent),#12151b] p-2.5">
+          <div className="khata mt-2.5 rounded-2xl py-2.5 pl-7 pr-2.5">
             <div className="flex items-center gap-1.5 text-[9px] text-ink-2">
               <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-critical" /> At risk of expiry
             </div>
@@ -156,7 +156,7 @@ function Phone() {
                 ["Low", "8"],
                 ["Slow", "₹6k"],
               ].map(([l, v]) => (
-                <div key={l} className="rounded-lg bg-black/30 px-1.5 py-1">
+                <div key={l} className="rounded-lg bg-white/10 px-1.5 py-1">
                   <div className="text-[8px] text-ink-3">{l}</div>
                   <div className="text-[11px] font-semibold">{v}</div>
                 </div>
@@ -167,10 +167,10 @@ function Phone() {
           <div className="mt-2.5 text-[11px] font-semibold">Act now</div>
           <div className="mt-1 flex gap-1.5">
             {[
-              ["12", "MTR Rava Idli", "Return", "bg-warning-soft text-warning-text", "bg-series-1/15 text-[#7fb2f0]"],
-              ["16", "Dettol Handwash", "Return", "bg-warning-soft text-warning-text", "bg-series-1/15 text-[#7fb2f0]"],
+              ["12", "MTR Rava Idli", "Return", "bg-warning-soft text-warning-text", "bg-series-1/15 text-series-1"],
+              ["16", "Dettol Handwash", "Return", "bg-warning-soft text-warning-text", "bg-series-1/15 text-series-1"],
             ].map(([d, n, a, dc, ac]) => (
-              <div key={n} className="w-[112px] shrink-0 rounded-xl border border-white/5 bg-[#12151b] p-2">
+              <div key={n} className="w-[112px] shrink-0 rounded-xl bg-white shadow-sm p-2">
                 <div className={`grid h-7 w-7 place-items-center rounded-lg text-[11px] font-bold ${dc}`}>{d}</div>
                 <div className="mt-1.5 truncate text-[10px] font-medium">{n}</div>
                 <div className={`mt-1 inline-flex rounded-full px-1.5 py-0.5 text-[8px] font-semibold ${ac}`}>{a}</div>
@@ -178,7 +178,7 @@ function Phone() {
             ))}
           </div>
 
-          <div className="mt-2.5 rounded-2xl border border-white/5 bg-[#12151b] p-2.5">
+          <div className="mt-2.5 rounded-2xl bg-white shadow-sm p-2.5">
             <div className="text-[8px] text-ink-3">Left this week</div>
             <div className="text-[16px] font-semibold leading-tight">₹14,280</div>
             <div className="mt-1.5 flex h-1.5 gap-[2px] overflow-hidden rounded-full bg-surface-3">
@@ -192,7 +192,7 @@ function Phone() {
         </div>
 
         {/* mini tab bar */}
-        <div className="absolute inset-x-2.5 bottom-2.5 grid grid-cols-5 items-center rounded-2xl border border-white/10 bg-[#12151b]/95 py-1.5 text-ink-3">
+        <div className="absolute inset-x-2.5 bottom-2.5 grid grid-cols-5 items-center rounded-2xl bg-white shadow-md py-1.5 text-ink-3">
           {[Home, Package, Camera, ClipboardList, MessageCircle].map((Icon, i) =>
             i === 2 ? (
               <span key={i} className="btn-glow mx-auto -my-3 grid h-8 w-8 place-items-center rounded-xl text-brand-ink">

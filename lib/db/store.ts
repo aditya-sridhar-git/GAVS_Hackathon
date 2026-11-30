@@ -4,7 +4,10 @@ import type {
   Batch,
   Bill,
   CreditEntry,
+  DealStatus,
   Distributor,
+  Listing,
+  MarketDeal,
   Order,
   OrderStatus,
   Shop,
@@ -23,6 +26,13 @@ export interface SeedData {
   orders: Order[];
   aliases: SkuAlias[];
   customSkus: Sku[];
+  listings: Listing[];
+  deals: MarketDeal[];
+}
+
+export interface ListingFilter {
+  sellerIds?: string[];
+  status?: Listing["status"];
 }
 
 /** Persistence boundary. Supabase in production, in-memory for local/demo. */
@@ -64,6 +74,18 @@ export interface Store {
   getOrder(id: string): Promise<Order | null>;
   addOrder(order: Order): Promise<void>;
   updateOrder(id: string, patch: Partial<Order>, expectStatus?: OrderStatus): Promise<boolean>;
+
+  /** Neighbour market. Writes go through lib/marketplace.ts only. */
+  listListings(filter?: ListingFilter): Promise<Listing[]>;
+  getListing(id: string): Promise<Listing | null>;
+  addListing(listing: Listing): Promise<void>;
+  /** Conditional update: applies only if every field in `expect` still matches. */
+  updateListing(id: string, patch: Partial<Listing>, expect?: Partial<Pick<Listing, "status" | "qty_available">>): Promise<boolean>;
+  /** Deals where the shop is buyer or seller, newest first. */
+  listDeals(shopId: string): Promise<MarketDeal[]>;
+  getDeal(id: string): Promise<MarketDeal | null>;
+  addDeal(deal: MarketDeal): Promise<void>;
+  updateDeal(id: string, patch: Partial<MarketDeal>, expectStatus?: DealStatus): Promise<boolean>;
 
   addAgentRun(run: AgentRun): Promise<void>;
   listAgentRuns(shopId: string, limit?: number): Promise<AgentRun[]>;

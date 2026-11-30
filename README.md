@@ -50,7 +50,7 @@ With no keys set it runs on in-memory demo data (three Koramangala kiranas with 
 
 ## Deploy to Vercel
 
-1. **Supabase**: create a project, then open SQL Editor and run [0001_init.sql](supabase/migrations/0001_init.sql) followed by [0002_accounts.sql](supabase/migrations/0002_accounts.sql). Copy the project URL and the service-role (secret) key.
+1. **Supabase**: create a project, then open SQL Editor and run [0001_init.sql](supabase/migrations/0001_init.sql) followed by [0002_accounts.sql](supabase/migrations/0002_accounts.sql) and [0003_marketplace.sql](supabase/migrations/0003_marketplace.sql). Copy the project URL and the service-role (secret) key.
 2. **Gemini**: create an API key at https://aistudio.google.com/apikey.
 3. **Vercel**: import the GitHub repo (framework: Next.js, no build settings needed). Add the environment variables:
    - `GEMINI_API_KEY`; optionally `GEMINI_MODEL` (default `gemini-3.8-flash`) and `GEMINI_FALLBACK_MODELS`

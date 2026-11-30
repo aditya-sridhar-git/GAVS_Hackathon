@@ -1,13 +1,13 @@
 "use client";
 
-import { Check, Copy, ExternalLink, Loader2, LogOut, MessageCircle, RotateCcw, Unlink, UserRound } from "lucide-react";
+import { Check, Copy, ExternalLink, Loader2, LocateFixed, LogOut, MessageCircle, RotateCcw, Unlink, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "./actions";
 import { Badge, Card, SectionTitle, btn, input } from "./ui";
 
 interface Props {
-  shop: { name: string; cash_budget: number; language: "en" | "hi"; open_to_joint_orders: boolean };
+  shop: { name: string; cash_budget: number; language: "en" | "hi"; open_to_joint_orders: boolean; lat: number | null; lng: number | null; market_radius_km: number };
   account: { username: string | null; is_demo: boolean; owner_phone: string | null };
   status: { store: "memory" | "supabase"; gemini: boolean; whatsapp: boolean; canReset: boolean };
   distributors: { name: string; visits: string; returns: boolean }[];
@@ -65,10 +65,11 @@ export function SettingsForm({ shop, account, status, distributors }: Props) {
           <label className="flex items-start gap-3 text-sm">
             <input type="checkbox" checked={form.open_to_joint_orders} onChange={(e) => setForm({ ...form, open_to_joint_orders: e.target.checked })} className="mt-0.5 h-5 w-5 accent-[var(--brand)]" />
             <span>
-              <span className="font-medium">Buy with neighbours</span>
-              <span className="block text-xs text-ink-3">Shares only item needs, never sales or khata</span>
+              <span className="font-medium">Work with neighbour shops</span>
+              <span className="block text-xs text-ink-3">Joint orders and the neighbour market. Nearby shops see your listings and which items you sell, never amounts, sales or khata.</span>
             </span>
           </label>
+          {form.open_to_joint_orders && <MarketArea form={form} setForm={setForm} />}
           <button className={btn.primary + " w-full"} disabled={busy === "save"} onClick={save}>
             {busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save
           </button>
@@ -185,10 +186,10 @@ function WhatsAppLink({ phone, configured }: { phone: string | null; configured:
   }
 
   return (
-    <section id="whatsapp" className="rise scroll-mt-20 rounded-3xl border border-line bg-surface p-4">
+    <section id="whatsapp" className="rise scroll-mt-20 rounded-3xl paper p-4">
       <div className="flex items-center gap-3">
         <span className="grid h-10 w-10 place-items-center rounded-2xl bg-[#25d366]/15">
-          <MessageCircle className="h-5 w-5 text-[#25d366]" />
+          <MessageCircle className="h-5 w-5 text-[#128c4a]" />
         </span>
         <div className="min-w-0 flex-1">
           <div className="font-medium">WhatsApp</div>
@@ -254,5 +255,61 @@ function WhatsAppLink({ phone, configured }: { phone: string | null; configured:
       )}
       {error && <p className="mt-2 text-sm text-critical">{error}</p>}
     </section>
+  );
+}
+
+type MarketFields = { lat: number | null; lng: number | null; market_radius_km: number };
+
+/** Shop location (from the phone's GPS) and how far the neighbour market reaches. */
+function MarketArea<T extends MarketFields>({ form, setForm }: { form: T; setForm: (f: T) => void }) {
+  const [locating, setLocating] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  function locate() {
+    if (!("geolocation" in navigator)) return setErr("This browser can't share location");
+    setLocating(true);
+    setErr(null);
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        setForm({ ...form, lat: Math.round(p.coords.latitude * 1e5) / 1e5, lng: Math.round(p.coords.longitude * 1e5) / 1e5 });
+        setLocating(false);
+      },
+      () => {
+        setErr("Couldn't get your location. Allow location access and try again.");
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10_000 },
+    );
+  }
+  return (
+    <div className="space-y-3 rounded-2xl bg-surface-2 p-3 text-sm">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="font-medium">Shop location</div>
+          <div className="tabular truncate text-xs text-ink-3">
+            {form.lat !== null && form.lng !== null ? `${form.lat.toFixed(4)}, ${form.lng.toFixed(4)}` : "Not set: using shops in your PIN code"}
+          </div>
+        </div>
+        <button type="button" className={btn.secondary + " shrink-0 px-3 py-2"} onClick={locate} disabled={locating}>
+          {locating ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />} {form.lat !== null ? "Update" : "Use my location"}
+        </button>
+      </div>
+      {err && <p className="text-xs text-critical">{err}</p>}
+      <label className="block">
+        <span className="flex justify-between">
+          <span className="font-medium">Market radius</span>
+          <span className="tabular font-semibold text-brand">{form.market_radius_km} km</span>
+        </span>
+        <input
+          type="range"
+          min={1}
+          max={15}
+          step={0.5}
+          value={form.market_radius_km}
+          onChange={(e) => setForm({ ...form, market_radius_km: Number(e.target.value) })}
+          className="mt-2 w-full accent-[var(--brand)]"
+          disabled={form.lat === null}
+        />
+      </label>
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Loader2, Milk, Package, ShoppingBasket, Warehouse } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Loader2, LocateFixed, Milk, Package, ShoppingBasket, Warehouse } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { cn } from "@/lib/util";
@@ -34,6 +34,20 @@ export function SignupWizard() {
     cash_budget: 15000,
     language: "en" as "en" | "hi",
   });
+  const [loc, setLoc] = useState<{ lat: number; lng: number } | null>(null);
+  const [locState, setLocState] = useState<"idle" | "busy" | "failed">("idle");
+  const locate = () => {
+    if (!("geolocation" in navigator)) return setLocState("failed");
+    setLocState("busy");
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        setLoc({ lat: Math.round(p.coords.latitude * 1e5) / 1e5, lng: Math.round(p.coords.longitude * 1e5) / 1e5 });
+        setLocState("idle");
+      },
+      () => setLocState("failed"),
+      { enableHighAccuracy: true, timeout: 10_000 },
+    );
+  };
   const [suppliers, setSuppliers] = useState<Record<SupplierType, number[] | null>>({ fmcg: [2], snacks: [1, 4], dairy: [0, 1, 2, 3, 4, 5, 6], wholesale: [6] });
   const set = (k: keyof typeof f) => (v: string | number) => setF((x) => ({ ...x, [k]: v }));
 
@@ -61,6 +75,8 @@ export function SignupWizard() {
       await api("/api/auth/signup", {
         body: {
           ...f,
+          lat: loc?.lat ?? null,
+          lng: loc?.lng ?? null,
           suppliers: (Object.entries(suppliers) as [SupplierType, number[] | null][]).filter(([, d]) => d).map(([type, visit_days]) => ({ type, visit_days })),
         },
       });
@@ -128,7 +144,15 @@ export function SignupWizard() {
                 <input className={input} placeholder="Area / locality" value={f.locality} onChange={(e) => set("locality")(e.target.value)} />
                 <input className={input + " tabular"} placeholder="PIN code" inputMode="numeric" maxLength={6} value={f.pincode} onChange={(e) => set("pincode")(e.target.value.replace(/\D/g, ""))} />
               </div>
-              <p className="text-xs text-ink-3">Shops with the same PIN code can buy together.</p>
+              <button type="button" className={btn.secondary + " w-full py-2.5"} onClick={locate} disabled={locState === "busy"}>
+                {locState === "busy" ? <Loader2 className="h-4 w-4 animate-spin" /> : loc ? <Check className="h-4 w-4 text-good-text" /> : <LocateFixed className="h-4 w-4" />}
+                {loc ? "Shop location saved" : "I'm at the shop: use my location"}
+              </button>
+              <p className="text-xs text-ink-3">
+                {locState === "failed"
+                  ? "Couldn't get your location. You can add it later in Settings."
+                  : "Optional. Lets you trade spare stock with shops within a few km. Without it, shops with the same PIN code are your neighbours."}
+              </p>
             </>
           )}
 
@@ -151,7 +175,7 @@ export function SignupWizard() {
                       type="button"
                       key={v}
                       onClick={() => set("cash_budget")(v)}
-                      className={cn("tabular flex-1 rounded-xl py-1.5 text-xs transition", f.cash_budget === v ? "bg-ink text-bg" : "bg-surface-2 text-ink-2")}
+                      className={cn("tabular flex-1 rounded-xl py-1.5 text-xs transition", f.cash_budget === v ? "bg-navy text-white" : "bg-surface-2 text-ink-2")}
                     >
                       ₹{v / 1000}k
                     </button>

@@ -71,7 +71,7 @@ export function InventoryList({ rows, initialStatus }: { rows: InvRow[]; initial
         <h1 className="text-2xl font-semibold tracking-tight">Stock</h1>
         <span className="tabular text-sm text-ink-3">{rows.length} items</span>
       </div>
-      <label className="rise flex items-center gap-2.5 rounded-2xl border border-line bg-surface px-3.5 py-3 transition focus-within:border-brand/60" style={{ ["--d" as string]: "40ms" }}>
+      <label className="rise flex items-center gap-2.5 rounded-2xl paper px-3.5 py-3 transition focus-within:border-brand/60" style={{ ["--d" as string]: "40ms" }}>
         <Search className="h-4 w-4 text-ink-3" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="chai patti, surf, doodh…" className="w-full bg-transparent outline-none placeholder:text-ink-3" />
       </label>
@@ -82,7 +82,7 @@ export function InventoryList({ rows, initialStatus }: { rows: InvRow[]; initial
             onClick={() => setFilter(f.id)}
             className={cn(
               "shrink-0 rounded-full px-3.5 py-1.5 text-sm font-medium transition",
-              filter === f.id ? "bg-ink text-bg" : "bg-surface text-ink-2 hover:bg-surface-2",
+              filter === f.id ? "bg-navy text-white shadow-sm" : "paper text-ink-2 hover:bg-surface-2",
             )}
           >
             {f.label} <span className="tabular opacity-60">{counts[f.id] ?? 0}</span>
@@ -95,7 +95,7 @@ export function InventoryList({ rows, initialStatus }: { rows: InvRow[]; initial
           const cover = r.days_cover === null ? 0 : Math.min(1, r.days_cover / 21);
           const bar = r.status === "out" || r.status === "at_risk" ? "bg-critical" : r.status === "low" ? "bg-warning" : r.status === "slow" ? "bg-ink-3" : "bg-brand";
           return (
-            <li key={r.sku_id} className="rise overflow-hidden rounded-2xl border border-line bg-surface" style={{ ["--d" as string]: `${Math.min(i, 12) * 25}ms` }}>
+            <li key={r.sku_id} className="rise overflow-hidden rounded-2xl paper" style={{ ["--d" as string]: `${Math.min(i, 12) * 25}ms` }}>
               <button className="flex w-full items-center gap-3 px-3.5 py-3 text-left" onClick={() => setOpen(open === r.sku_id ? null : r.sku_id)}>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">

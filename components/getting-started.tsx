@@ -73,7 +73,7 @@ export function GettingStarted({ shop }: { shop: Shop }) {
           ["Day 3", "Running-low list"],
           ["Day 7", "Smart orders"],
         ].map(([d, l], i) => (
-          <div key={d} className="rounded-2xl border border-line bg-surface p-3">
+          <div key={d} className="rounded-2xl paper p-3">
             <div className={cn("text-xs font-semibold", i === 0 ? "text-brand" : "text-ink-3")}>{d}</div>
             <div className="mt-1 text-sm">{l}</div>
           </div>

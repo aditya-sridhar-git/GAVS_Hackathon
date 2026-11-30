@@ -1,9 +1,10 @@
 import "server-only";
-import { clusterSnapshots, findJointOpportunities, findTransferOffers } from "../cluster";
+import { findJointOpportunities, findTransferOffers, nearbySnapshots } from "../cluster";
 import type { Store } from "../db/store";
 import { forecastDemand } from "../forecast";
 import { GuardrailError } from "../guardrails";
 import { recordCredit, recordStockEvents } from "../ingest";
+import { loadMarket } from "../marketplace";
 import { createDraftOrders } from "../orders";
 import { buildSnapshot, type ShopSnapshot } from "../snapshot";
 import type { AgentRun } from "../types";
@@ -133,6 +134,18 @@ export const TOOL_DECLARATIONS = [
     parametersJsonSchema: { type: "object", properties: {} },
   },
   {
+    name: "find_market_deals",
+    description:
+      "Neighbour market (shops within the owner's radius): discounted spare stock other shops have listed that this shop can sell before expiry, with suggested qty and saving; plus requests from other shops waiting for the owner. Read-only: only the owner can request, accept or decline, in the Market screen.",
+    parametersJsonSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "suggest_market_listings",
+    description:
+      "Dead, slow or near-expiry stock this shop could list on the neighbour market, with a suggested discount price and which nearby shops sell it faster. Read-only: the owner publishes listings in the Market screen.",
+    parametersJsonSchema: { type: "object", properties: {} },
+  },
+  {
     name: "match_item",
     description: "Find which catalog item a local or abbreviated name refers to.",
     parametersJsonSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
@@ -185,7 +198,7 @@ const handlers: Record<string, Handler> = {
   async get_expiry_risks(a, ctx) {
     const s = await snapshot(ctx);
     const within = Number(a.within_days) || 30;
-    const neighbours = await clusterSnapshots(ctx.store, s.shop.cluster_id, ctx.now);
+    const neighbours = await nearbySnapshots(ctx.store, s.shop, ctx.now);
     return {
       alerts: s.expiring
         .filter((e) => e.risk.days_to_expiry <= within)
@@ -280,7 +293,7 @@ const handlers: Record<string, Handler> = {
 
   async find_joint_orders(_a, ctx) {
     const s = await snapshot(ctx);
-    const neighbours = await clusterSnapshots(ctx.store, s.shop.cluster_id, ctx.now);
+    const neighbours = await nearbySnapshots(ctx.store, s.shop, ctx.now);
     const lines = s.pending.length
       ? s.pending.flatMap((o) => o.items.map((i) => ({ sku_id: i.sku_id, name: i.name, qty: i.qty, unit_cost: i.unit_cost, distributor_name: o.distributor_name })))
       : s.plan.lines.map((l) => ({ sku_id: l.sku_id, name: l.name, qty: l.qty, unit_cost: l.unit_cost, distributor_name: l.distributor_name }));
@@ -290,6 +303,52 @@ const handlers: Record<string, Handler> = {
       joint_orders: joint.slice(0, 8),
       total_possible_saving: joint.reduce((x, j) => x + j.est_saving, 0),
       transfer_offers: findTransferOffers(s, neighbours),
+    };
+  },
+
+  async find_market_deals(_a, ctx) {
+    const s = await snapshot(ctx);
+    const m = await loadMarket(ctx.store, s.shop, ctx.now);
+    if (!m) return { error: "Shop not found" };
+    if (!s.shop.open_to_joint_orders) return { message: "The neighbour market is off for this shop. The owner can turn on 'Work with neighbour shops' in Settings." };
+    return {
+      neighbour_shops: m.neighbours.map((n) => ({ shop: n.shop.name, km: n.distance_km === null ? null : round(n.distance_km, 1) })),
+      recommended: m.recommendations.slice(0, 8).map((r) => ({
+        item: r.listing.name,
+        seller: r.seller_name,
+        km: r.distance_km,
+        price_each: r.listing.unit_price,
+        your_usual_cost: r.my_unit_cost,
+        pct_off: r.pct_off,
+        suggested_qty: r.suggested_qty,
+        available: r.listing.qty_available,
+        saving: r.saving,
+        days_to_expiry: r.days_to_expiry,
+        why: r.why,
+      })),
+      requests_waiting_for_owner: m.incoming.map((d) => ({ buyer: m.shopNames.get(d.buyer_shop_id), item: d.name, qty: d.qty, total: d.total })),
+      my_open_requests: m.outgoing.map((d) => ({ seller: m.shopNames.get(d.seller_shop_id), item: d.name, qty: d.qty, total: d.total })),
+      how_to_act: "Owner opens Market (handshake icon at the top) to request, accept or decline.",
+    };
+  },
+
+  async suggest_market_listings(_a, ctx) {
+    const s = await snapshot(ctx);
+    const m = await loadMarket(ctx.store, s.shop, ctx.now);
+    if (!m) return { error: "Shop not found" };
+    return {
+      suggestions: m.suggestions.slice(0, 8).map((x) => ({
+        item: x.name,
+        qty: x.qty,
+        why: x.why,
+        your_cost: x.unit_cost,
+        suggested_price: x.unit_price,
+        discount_pct: x.discount_pct,
+        days_to_expiry: x.days_to_expiry,
+        nearby_shops_that_sell_it_faster: x.likely_buyers.slice(0, 3),
+      })),
+      already_listed: m.myListings.filter((l) => l.status === "active").map((l) => ({ item: l.name, qty_left: l.qty_available, price: l.unit_price })),
+      how_to_act: "Owner publishes from the Market screen.",
     };
   },
 

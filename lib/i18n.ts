@@ -12,6 +12,13 @@ const dict = {
   suggested: { en: "Suggested order", hi: "सुझाया ऑर्डर" },
   moneyAtRisk: { en: "At risk of expiry", hi: "एक्सपायरी का खतरा" },
   createDraft: { en: "Create draft", hi: "ड्राफ्ट बनाएं" },
+  shelfCheck: { en: "Shelf check", hi: "शेल्फ़ की जांच" },
+  out: { en: "Out", hi: "खत्म" },
+  low: { en: "Low", hi: "कम" },
+  expiringShort: { en: "Expiring", hi: "एक्सपायरी" },
+  slow: { en: "Slow", hi: "धीमा" },
+  actBelow: { en: "expiring soon. Act on them below.", hi: "जल्द एक्सपायर होंगे। नीचे देखें।" },
+  nothingExpiring: { en: "Nothing expiring soon.", hi: "जल्द कुछ एक्सपायर नहीं हो रहा।" },
 } as const;
 
 export type Key = keyof typeof dict;

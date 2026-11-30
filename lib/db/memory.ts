@@ -1,5 +1,6 @@
 import type { SeedData, Store } from "./store";
-import type { AgentRun, AppUser, Distributor, Order, OrderStatus, Shop } from "../types";
+import type { AgentRun, AppUser, DealStatus, Distributor, Listing, MarketDeal, Order, OrderStatus, Shop } from "../types";
+import type { ListingFilter } from "./store";
 
 type Data = SeedData & { runs: AgentRun[]; users: AppUser[] };
 
@@ -13,6 +14,8 @@ const empty = (): Data => ({
   orders: [],
   aliases: [],
   customSkus: [],
+  listings: [],
+  deals: [],
   runs: [],
   users: [],
 });
@@ -129,6 +132,46 @@ export class MemoryStore implements Store {
     return true;
   }
 
+  async listListings(f: ListingFilter = {}) {
+    return this.d.listings
+      .filter((l) => (!f.sellerIds || f.sellerIds.includes(l.seller_shop_id)) && (!f.status || l.status === f.status))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((l) => structuredClone(l));
+  }
+  async getListing(id: string) {
+    const l = this.d.listings.find((x) => x.id === id);
+    return l ? structuredClone(l) : null;
+  }
+  async addListing(l: Listing) {
+    this.d.listings.push(structuredClone(l));
+  }
+  async updateListing(id: string, patch: Partial<Listing>, expect: Partial<Pick<Listing, "status" | "qty_available">> = {}) {
+    const l = this.d.listings.find((x) => x.id === id);
+    if (!l) return false;
+    for (const [k, v] of Object.entries(expect)) if (l[k as keyof Listing] !== v) return false;
+    Object.assign(l, structuredClone(patch), { id });
+    return true;
+  }
+  async listDeals(shopId: string) {
+    return this.d.deals
+      .filter((x) => x.buyer_shop_id === shopId || x.seller_shop_id === shopId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((x) => structuredClone(x));
+  }
+  async getDeal(id: string) {
+    const x = this.d.deals.find((d) => d.id === id);
+    return x ? structuredClone(x) : null;
+  }
+  async addDeal(x: MarketDeal) {
+    this.d.deals.push(structuredClone(x));
+  }
+  async updateDeal(id: string, patch: Partial<MarketDeal>, expectStatus?: DealStatus) {
+    const x = this.d.deals.find((d) => d.id === id);
+    if (!x || (expectStatus && x.status !== expectStatus)) return false;
+    Object.assign(x, structuredClone(patch), { id });
+    return true;
+  }
+
   async addAgentRun(r: AgentRun) {
     this.d.runs.push(r);
     if (this.d.runs.length > 500) this.d.runs.splice(0, this.d.runs.length - 500);
@@ -155,6 +198,8 @@ export class MemoryStore implements Store {
       orders: [...keep(this.d.orders), ...fresh.orders],
       aliases: [...this.d.aliases.filter((a) => !a.shop_id || !demo.has(a.shop_id)), ...fresh.aliases],
       customSkus: [...keep(this.d.customSkus), ...fresh.customSkus],
+      listings: [...this.d.listings.filter((l) => !demo.has(l.seller_shop_id)), ...fresh.listings],
+      deals: [...this.d.deals.filter((x) => !demo.has(x.seller_shop_id) && !demo.has(x.buyer_shop_id)), ...fresh.deals],
       runs: this.d.runs.filter((r) => !demo.has(r.shop_id)),
       users: this.d.users.filter((u) => !demo.has(u.shop_id)),
     };

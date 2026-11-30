@@ -1,4 +1,5 @@
-import { composeBrief } from "@/lib/brief";
+import { briefMarket, composeBrief } from "@/lib/brief";
+import { loadMarket } from "@/lib/marketplace";
 import { ensureSeeded, getStore } from "@/lib/db";
 import { errorResponse, hasSecret } from "@/lib/http";
 import { createDraftOrders } from "@/lib/orders";
@@ -31,7 +32,8 @@ export async function GET(req: Request) {
           console.warn(`draft for ${shop.id} skipped`, e);
         }
       }
-      const brief = composeBrief(snap, "whatsapp");
+      const market = shop.open_to_joint_orders ? await loadMarket(store, shop).catch(() => null) : null;
+      const brief = composeBrief(snap, "whatsapp", briefMarket(market));
       let sent = false;
       if (shop.owner_phone && twilioConfigured()) {
         try {

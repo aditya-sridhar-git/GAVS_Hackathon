@@ -1,0 +1,151 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { haversineKm, isNeighbour, nearbySnapshots } from "@/lib/cluster";
+import { MemoryStore } from "@/lib/db/memory";
+import { GuardrailError } from "@/lib/guardrails";
+import { decideDeal, loadMarket, publishListing, recommendDeals, requestDeal, seedDemoListings, suggestListings, updateMyListing } from "@/lib/marketplace";
+import { generateSeed } from "@/lib/seed";
+import { buildSnapshot } from "@/lib/snapshot";
+import type { Listing } from "@/lib/types";
+
+const NOW = new Date("2026-11-18T06:00:00Z");
+
+async function fresh() {
+  const store = new MemoryStore();
+  await store.resetDemo(generateSeed(NOW));
+  return store;
+}
+
+/** A listing from `seller` for an item `buyer` sells, priced well under cost. */
+async function listForBuyer(store: MemoryStore, sellerId: string, buyerId: string): Promise<Listing> {
+  const seller = (await buildSnapshot(store, sellerId, NOW))!;
+  const buyer = (await buildSnapshot(store, buyerId, NOW))!;
+  const row = seller.inventory.find((r) => {
+    const b = buyer.inventory.find((x) => x.sku.id === r.sku.id);
+    const room = b ? b.stats.velocity * 20 - b.stats.stock : 0; // buyer could sell a few more before the listing's goods expire
+    return r.stats.stock >= 6 && room >= 3 && !r.risks.some((k) => k.days_to_expiry < 25);
+  })!;
+  return publishListing(store, seller, { sku_id: row.sku.id, qty: 5, unit_price: Math.ceil(row.unit_cost * 0.6) }, NOW);
+}
+
+describe("radius", () => {
+  it("measures distance", () => {
+    expect(haversineKm({ lat: 12.9346, lng: 77.619 }, { lat: 12.94, lng: 77.626 })).toBeCloseTo(0.97, 1);
+    expect(haversineKm({ lat: 0, lng: 0 }, { lat: 0, lng: 0 })).toBe(0);
+  });
+
+  it("pools shops within the radius and widens with it", async () => {
+    const store = await fresh();
+    const sharma = (await store.getShop("shop-sharma"))!;
+    const ids = (await nearbySnapshots(store, sharma, NOW)).map((s) => s.shop.id);
+    expect(ids).toEqual(expect.arrayContaining(["shop-sharma", "shop-lakshmi", "shop-balaji"]));
+    expect(ids).not.toContain("shop-hsr");
+    const wide = (await nearbySnapshots(store, { ...sharma, market_radius_km: 5 }, NOW)).map((s) => s.shop.id);
+    expect(wide).toContain("shop-hsr");
+  });
+
+  it("falls back to the pincode cluster without coordinates", async () => {
+    const store = await fresh();
+    const sharma = { ...(await store.getShop("shop-sharma"))!, lat: null, lng: null };
+    const hsr = (await store.getShop("shop-hsr"))!;
+    const lakshmi = (await store.getShop("shop-lakshmi"))!;
+    expect(isNeighbour(sharma, lakshmi)).toBe(true);
+    expect(isNeighbour(sharma, hsr)).toBe(false);
+    expect(isNeighbour(sharma, { ...lakshmi, open_to_joint_orders: false })).toBe(false);
+  });
+});
+
+describe("suggestions and recommendations", () => {
+  it("suggests listing stuck stock below cost", async () => {
+    const store = await fresh();
+    const snaps = await Promise.all(["shop-sharma", "shop-lakshmi", "shop-balaji", "shop-hsr"].map((id) => buildSnapshot(store, id, NOW)));
+    const all = snaps.flatMap((s) => suggestListings(s!, []));
+    expect(all.length).toBeGreaterThan(0);
+    for (const s of all) {
+      expect(s.unit_price).toBeLessThan(s.unit_cost);
+      expect(s.qty).toBeGreaterThanOrEqual(2);
+      if (s.days_to_expiry !== null) expect(s.days_to_expiry).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("recommends only listings the buyer can sell, never their own", async () => {
+    const store = await fresh();
+    const l = await listForBuyer(store, "shop-sharma", "shop-lakshmi");
+    const lakshmi = (await buildSnapshot(store, "shop-lakshmi", NOW))!;
+    const sellers = new Map([["shop-sharma", { name: "Sharma", distance_km: 1 }]]);
+    const recs = recommendDeals(lakshmi, [l], sellers, NOW);
+    expect(recs).toHaveLength(1);
+    expect(recs[0].saving).toBeGreaterThan(0);
+    expect(recs[0].suggested_qty).toBeLessThanOrEqual(5);
+
+    const sharma = (await buildSnapshot(store, "shop-sharma", NOW))!;
+    expect(recommendDeals(sharma, [l], new Map([["shop-sharma", { name: "me", distance_km: 0 }]]), NOW)).toHaveLength(0);
+    // A buyer with no sales of the item gets nothing.
+    const nobody = { ...lakshmi, inventory: lakshmi.inventory.filter((r) => r.sku.id !== l.sku_id) };
+    expect(recommendDeals(nobody, [l], sellers, NOW)).toHaveLength(0);
+  });
+
+  it("seeds demo listings that show up for neighbours", async () => {
+    const store = await fresh();
+    expect(await seedDemoListings(store, NOW)).toBeGreaterThan(0);
+    const views = await Promise.all(["shop-sharma", "shop-lakshmi", "shop-balaji"].map(async (id) => loadMarket(store, (await store.getShop(id))!, NOW)));
+    expect(views.some((v) => v!.recommendations.length > 0)).toBe(true);
+  });
+});
+
+describe("deals", () => {
+  let store: MemoryStore;
+  beforeEach(async () => {
+    store = await fresh();
+  });
+
+  it("moves stock and charges the buyer's budget on accept", async () => {
+    const l = await listForBuyer(store, "shop-sharma", "shop-lakshmi");
+    const sellerSnap = (await buildSnapshot(store, "shop-sharma", NOW))!;
+    const sellerBefore = sellerSnap.inventory.find((r) => r.sku.id === l.sku_id)!.stats.stock;
+    const buyerBefore = (await buildSnapshot(store, "shop-lakshmi", NOW))!;
+
+    const deal = await requestDeal(store, "shop-lakshmi", l.id, 3, NOW);
+    expect(deal.total).toBe(Math.round(3 * l.unit_price));
+    await expect(decideDeal(store, "shop-lakshmi", deal.id, "accept", NOW)).rejects.toThrow(/Only the seller/);
+    const done = await decideDeal(store, "shop-sharma", deal.id, "accept", NOW);
+    expect(done.status).toBe("accepted");
+
+    expect((await store.getListing(l.id))!.qty_available).toBe(2);
+    const seller = (await buildSnapshot(store, "shop-sharma", NOW))!;
+    const buyer = (await buildSnapshot(store, "shop-lakshmi", NOW))!;
+    expect(seller.inventory.find((r) => r.sku.id === l.sku_id)!.stats.stock).toBeCloseTo(sellerBefore - 3, 0);
+    expect(buyer.budget.committed_7d).toBe(buyerBefore.budget.committed_7d + deal.total);
+    expect(buyer.orders.some((o) => o.id === done.order_id && o.status === "approved")).toBe(true);
+    expect((await store.listBatches("shop-lakshmi")).some((b) => b.sku_id === l.sku_id && b.qty_in === 3 && b.unit_cost === l.unit_price)).toBe(true);
+    // Not a write-off for the seller.
+    expect(seller.metrics.writeoff_value_30d).toBe(sellerSnap.metrics.writeoff_value_30d);
+
+    await expect(decideDeal(store, "shop-sharma", deal.id, "accept", NOW)).rejects.toThrow(GuardrailError);
+  });
+
+  it("refuses requests over budget, over quantity, duplicates and out of radius", async () => {
+    const l = await listForBuyer(store, "shop-sharma", "shop-lakshmi");
+    await expect(requestDeal(store, "shop-lakshmi", l.id, 6, NOW)).rejects.toThrow(/about 5/);
+    await expect(requestDeal(store, "shop-sharma", l.id, 1, NOW)).rejects.toThrow(/own listing/);
+    await expect(requestDeal(store, "shop-hsr", l.id, 1, NOW)).rejects.toThrow(/radius/);
+
+    await requestDeal(store, "shop-lakshmi", l.id, 1, NOW);
+    await expect(requestDeal(store, "shop-lakshmi", l.id, 1, NOW)).rejects.toThrow(/already asked/);
+
+    await store.updateShop("shop-balaji", { cash_budget: 0 });
+    await expect(requestDeal(store, "shop-balaji", l.id, 1, NOW)).rejects.toMatchObject({ code: "over_budget" });
+  });
+
+  it("validates listing price and declines open requests on withdraw", async () => {
+    const seller = (await buildSnapshot(store, "shop-sharma", NOW))!;
+    const row = seller.inventory.find((r) => r.stats.stock >= 4 && !r.risks.some((k) => k.days_to_expiry < 10))!;
+    await expect(publishListing(store, seller, { sku_id: row.sku.id, qty: 2, unit_price: row.unit_cost * 1.5 }, NOW)).rejects.toThrow(/at or below your cost/);
+    await expect(publishListing(store, seller, { sku_id: row.sku.id, qty: 2, unit_price: row.unit_cost * 0.1 }, NOW)).rejects.toThrow(/too low/);
+
+    const l = await listForBuyer(store, "shop-sharma", "shop-lakshmi");
+    const d = await requestDeal(store, "shop-lakshmi", l.id, 1, NOW);
+    await updateMyListing(store, "shop-sharma", l.id, { action: "withdraw" }, NOW);
+    expect((await store.getDeal(d.id))!.status).toBe("declined");
+    await expect(requestDeal(store, "shop-lakshmi", l.id, 1, NOW)).rejects.toThrow(/no longer available/);
+  });
+});

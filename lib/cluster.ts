@@ -1,6 +1,6 @@
 import type { Store } from "./db/store";
 import { buildSnapshot, type ShopSnapshot } from "./snapshot";
-import type { Category } from "./types";
+import type { Category, Shop } from "./types";
 
 // Neighbouring shops in the same pincode cluster. Used for joint orders,
 // stock transfers of near-expiry goods, and the aggregated demand view that
@@ -10,6 +10,45 @@ export async function clusterSnapshots(store: Store, clusterId: string, now = ne
   const shops = (await store.listShops()).filter((s) => s.cluster_id === clusterId);
   const snaps = await Promise.all(shops.map((s) => buildSnapshot(store, s.id, now)));
   return snaps.filter((s): s is ShopSnapshot => !!s);
+}
+
+/** Great-circle distance in km. */
+export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+const located = (s: Shop): s is Shop & { lat: number; lng: number } => typeof s.lat === "number" && typeof s.lng === "number";
+
+/** Distance between two shops, or null when either has no location. */
+export function shopDistanceKm(a: Shop, b: Shop): number | null {
+  return located(a) && located(b) ? haversineKm(a, b) : null;
+}
+
+/**
+ * Is `other` a neighbour of `me`? Within my market radius when both shops have a
+ * location; otherwise the same pincode cluster. Only shops open to neighbours count.
+ */
+export function isNeighbour(me: Shop, other: Shop): boolean {
+  if (other.id === me.id) return true;
+  if (!other.open_to_joint_orders) return false;
+  const d = shopDistanceKm(me, other);
+  return d === null ? other.cluster_id === me.cluster_id : d <= (me.market_radius_km || 3);
+}
+
+export type NearbySnapshot = ShopSnapshot & { distance_km: number | null };
+
+/** My snapshot plus every neighbour's (see isNeighbour), nearest first. */
+export async function nearbySnapshots(store: Store, me: Shop, now = new Date()): Promise<NearbySnapshot[]> {
+  const shops = (await store.listShops()).filter((s) => isNeighbour(me, s));
+  const snaps = await Promise.all(shops.map((s) => buildSnapshot(store, s.id, now)));
+  return snaps
+    .filter((s): s is ShopSnapshot => !!s)
+    .map((s) => ({ ...s, distance_km: s.shop.id === me.id ? 0 : shopDistanceKm(me, s.shop) }))
+    .sort((a, b) => (a.distance_km ?? 99) - (b.distance_km ?? 99));
 }
 
 export interface JointOpportunity {

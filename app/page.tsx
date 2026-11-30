@@ -32,7 +32,7 @@ export default async function Home() {
         <Link href="/insights" className="ml-auto hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-sm text-ink-2 transition hover:text-ink sm:inline-flex">
           <BarChart3 className="h-4 w-4" /> For distributors
         </Link>
-        <Link href="/login" className="ml-auto inline-flex items-center rounded-full border border-line bg-bg/40 px-4 py-1.5 text-sm font-medium backdrop-blur transition hover:border-line-strong sm:ml-0">
+        <Link href="/login" className="ml-auto inline-flex items-center rounded-full paper px-4 py-1.5 text-sm font-medium backdrop-blur transition hover:border-line-strong sm:ml-0">
           Log in
         </Link>
       </header>
@@ -40,7 +40,7 @@ export default async function Home() {
       {/* Hero: copy + 3D shelf */}
       <section className="relative z-0 grid items-center lg:min-h-[640px] lg:grid-cols-[1fr_1.1fr]">
         <div className="relative z-10 order-2 min-w-0 pt-2 lg:order-1 lg:pt-0">
-          <span className="rise inline-flex items-center gap-2 rounded-full border border-line bg-surface/70 px-3 py-1 text-xs text-ink-2 backdrop-blur">
+          <span className="rise inline-flex items-center gap-2 rounded-full paper px-3 py-1 text-xs text-ink-2 backdrop-blur">
             <span className="h-1.5 w-1.5 rounded-full bg-brand" /> AI stock assistant for kiranas
           </span>
           <h1 className="rise mt-5 text-[2.6rem] font-semibold leading-[1.02] tracking-tight sm:text-6xl lg:text-7xl" style={{ ["--d" as string]: "60ms" }}>
@@ -53,7 +53,7 @@ export default async function Home() {
             <Link href="/signup" className="btn-glow inline-flex items-center gap-2 rounded-2xl px-5 py-3.5 font-semibold text-brand-ink transition active:scale-95">
               Set up your shop <ArrowRight className="h-4 w-4" />
             </Link>
-            <a href="#demo" className="inline-flex items-center gap-2 rounded-2xl border border-line bg-surface/60 px-5 py-3.5 font-medium backdrop-blur transition hover:border-line-strong">
+            <a href="#demo" className="inline-flex items-center gap-2 rounded-2xl paper px-5 py-3.5 font-medium backdrop-blur transition hover:border-line-strong">
               Try a demo <ArrowDown className="h-4 w-4" />
             </a>
           </div>
@@ -73,7 +73,7 @@ export default async function Home() {
           ["1 week", "to start helping"],
         ].map(([v, l], i) => (
           <div key={l} className="rise min-w-0" style={{ ["--d" as string]: `${i * 60}ms` }}>
-            <Tilt className="h-full rounded-3xl border border-line bg-surface p-4 sm:p-6">
+            <Tilt className="h-full paper rounded-3xl p-4 sm:p-6">
               <div className="depth-sm tabular truncate text-2xl font-semibold sm:text-4xl">{v}</div>
               <div className="mt-1 text-xs text-ink-3 sm:text-sm">{l}</div>
             </Tilt>
@@ -86,8 +86,8 @@ export default async function Home() {
         <ul className="grid min-w-0 grid-cols-2 gap-3">
           {features.map((f, i) => (
             <li key={f.title} className="rise min-w-0" style={{ ["--d" as string]: `${i * 50}ms` }}>
-              <Tilt className="h-full rounded-3xl border border-line bg-surface p-4 sm:p-5">
-                <span className="depth grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-brand/25 to-brand-2/10 text-brand shadow-lg shadow-black/30">
+              <Tilt className="h-full paper rounded-3xl p-4 sm:p-5">
+                <span className="depth grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-brand/25 to-brand-2/10 text-brand shadow-sm">
                   <f.icon className="h-5 w-5" />
                 </span>
                 <div className="mt-4 font-semibold">{f.title}</div>
@@ -98,7 +98,7 @@ export default async function Home() {
         </ul>
 
         <div id="demo" className="rise min-w-0 scroll-mt-6" style={{ ["--d" as string]: "120ms" }}>
-          <Tilt max={4} className="glow-brand border-spin rounded-[2rem] border border-line p-5 sm:p-6">
+          <Tilt max={4} className="paper rounded-[2rem] p-5 sm:p-6">
             <h2 className="text-xl font-semibold">Try a demo shop</h2>
             <p className="mb-5 mt-0.5 text-sm text-ink-3">No sign-up · Koramangala, Bengaluru · 6 weeks of data</p>
             <div className="depth-sm">
@@ -121,7 +121,8 @@ function SetupNeeded() {
         <li>Supabase → SQL Editor → New query</li>
         <li>
           Run <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">supabase/migrations/0001_init.sql</code>, then{" "}
-          <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">0002_accounts.sql</code> (skip any you&apos;ve already run)
+          <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">0002_accounts.sql</code> and{" "}
+          <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">0003_marketplace.sql</code> (skip any you&apos;ve already run)
         </li>
         <li>Reload this page</li>
       </ol>

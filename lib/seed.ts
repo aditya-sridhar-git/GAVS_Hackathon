@@ -5,15 +5,17 @@ import type { Batch, Bill, Category, CreditEntry, Distributor, Shop, Sku } from 
 import { addDays, hashString, istDate, rng, round, uid } from "./util";
 
 // Generates six weeks of plausible history for three neighbouring kiranas in
-// Koramangala, Bengaluru, simulated day by day with real FEFO stock. What gets
+// Koramangala, Bengaluru (plus one in HSR Layout, a few km away), simulated day by day with real FEFO stock. What gets
 // stored is only what such a shop would actually have on record: distributor
 // bills, the odd "khatam" / "10 bacha" message, logged expiries and khata entries.
 // The true daily sales are never stored, and the app has to infer them.
 
 const SHOPS: Omit<Shop, "created_at" | "is_demo" | "link_code" | "link_code_expires">[] = [
-  { id: "shop-sharma", name: "Sharma General Store", owner_name: "Rajesh Sharma", owner_phone: null, locality: "Koramangala 5th Block", pincode: "560095", region: "south", cluster_id: "blr-koramangala", cash_budget: 18000, language: "hi", open_to_joint_orders: true },
-  { id: "shop-lakshmi", name: "Sri Lakshmi Kirana", owner_name: "Lakshmi Narayan", owner_phone: null, locality: "Koramangala 6th Block", pincode: "560095", region: "south", cluster_id: "blr-koramangala", cash_budget: 14000, language: "en", open_to_joint_orders: true },
-  { id: "shop-balaji", name: "Balaji Provisions", owner_name: "Venkatesh R", owner_phone: null, locality: "Koramangala 7th Block", pincode: "560095", region: "south", cluster_id: "blr-koramangala", cash_budget: 12000, language: "en", open_to_joint_orders: true },
+  { id: "shop-sharma", name: "Sharma General Store", owner_name: "Rajesh Sharma", owner_phone: null, locality: "Koramangala 5th Block", pincode: "560095", region: "south", cluster_id: "blr-koramangala", cash_budget: 18000, language: "hi", open_to_joint_orders: true, lat: 12.9346, lng: 77.619, market_radius_km: 3 },
+  { id: "shop-lakshmi", name: "Sri Lakshmi Kirana", owner_name: "Lakshmi Narayan", owner_phone: null, locality: "Koramangala 6th Block", pincode: "560095", region: "south", cluster_id: "blr-koramangala", cash_budget: 14000, language: "en", open_to_joint_orders: true, lat: 12.94, lng: 77.626, market_radius_km: 3 },
+  { id: "shop-balaji", name: "Balaji Provisions", owner_name: "Venkatesh R", owner_phone: null, locality: "Koramangala 7th Block", pincode: "560095", region: "south", cluster_id: "blr-koramangala", cash_budget: 12000, language: "en", open_to_joint_orders: true, lat: 12.928, lng: 77.628, market_radius_km: 3 },
+  // ~4 km away: outside the default 3 km market radius, inside 5 km. Own cluster, so /insights is unchanged.
+  { id: "shop-hsr", name: "Sai Ram Stores", owner_name: "Manjunath K", owner_phone: null, locality: "HSR Layout Sector 2", pincode: "560102", region: "south", cluster_id: "blr-hsr", cash_budget: 15000, language: "en", open_to_joint_orders: true, lat: 12.905, lng: 77.65, market_radius_km: 3 },
 ];
 
 const DISTRIBUTORS: Omit<Distributor, "id" | "shop_id">[] = [
@@ -47,7 +49,7 @@ function at(day: Date, hour: number, r: () => number): string {
 
 export function generateSeed(now: Date = new Date()): SeedData {
   const today = new Date(istDate(now) + "T00:00:00Z");
-  const data: SeedData = { shops: [], distributors: [], batches: [], events: [], bills: [], credit: [], orders: [], aliases: [], customSkus: [] };
+  const data: SeedData = { shops: [], distributors: [], batches: [], events: [], bills: [], credit: [], orders: [], aliases: [], customSkus: [], listings: [], deals: [] };
 
   for (const base of SHOPS) {
     const r = rng(hashString(base.id + istDate(now)));

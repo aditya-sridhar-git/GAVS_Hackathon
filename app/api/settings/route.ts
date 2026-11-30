@@ -10,6 +10,9 @@ const Body = z.object({
   cash_budget: z.number().int().min(0).max(10_000_000).optional(),
   language: z.enum(["en", "hi"]).optional(),
   open_to_joint_orders: z.boolean().optional(),
+  lat: z.number().min(-90).max(90).nullable().optional(),
+  lng: z.number().min(-180).max(180).nullable().optional(),
+  market_radius_km: z.number().min(1).max(15).optional(),
 });
 
 export async function PATCH(req: Request) {

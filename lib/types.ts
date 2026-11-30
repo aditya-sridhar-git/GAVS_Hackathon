@@ -41,6 +41,10 @@ export interface Shop {
   cash_budget: number; // weekly purchase budget set by the owner (₹)
   language: Lang;
   open_to_joint_orders: boolean;
+  /** Shop location, used to find neighbours within `market_radius_km`. Null = fall back to the pincode cluster. */
+  lat: number | null;
+  lng: number | null;
+  market_radius_km: number;
   is_demo: boolean;
   /** One-time code the owner sends on WhatsApp ("LINK 123456") to prove they own the number. */
   link_code: string | null;
@@ -81,7 +85,8 @@ export interface Batch {
   distributor_id: string | null;
 }
 
-export type StockEventType = "stockout" | "level" | "sale" | "writeoff";
+/** transfer_out: units sold to a neighbour shop on the market (leaves stock, not a sale to customers). */
+export type StockEventType = "stockout" | "level" | "sale" | "writeoff" | "transfer_out";
 
 export interface StockEvent {
   id: string;
@@ -171,3 +176,47 @@ export interface Festival {
   uplift: Partial<Record<Category | "default", number>>;
   approx?: boolean;
 }
+
+export type ListingReason = "near_expiry" | "slow" | "dead" | "manual";
+export type ListingStatus = "active" | "sold_out" | "withdrawn" | "expired";
+
+/** Stock one shop offers to neighbours at a discount. */
+export interface Listing {
+  id: string;
+  seller_shop_id: string;
+  sku_id: string;
+  name: string;
+  qty_available: number;
+  unit_price: number; // what the buyer pays per unit
+  seller_unit_cost: number; // seller's landed cost, for showing the discount
+  mrp: number;
+  expiry_date: string | null; // YYYY-MM-DD
+  reason: ListingReason;
+  status: ListingStatus;
+  created_at: string;
+  expires_at: string; // listing auto-expires (before the goods do)
+}
+
+export type DealStatus = "requested" | "accepted" | "declined" | "cancelled";
+
+/** A buyer's request for part of a listing. The seller accepts or declines. */
+export interface MarketDeal {
+  id: string;
+  listing_id: string;
+  seller_shop_id: string;
+  buyer_shop_id: string;
+  sku_id: string;
+  name: string;
+  qty: number;
+  unit_price: number;
+  total: number;
+  expiry_date: string | null;
+  status: DealStatus;
+  order_id: string | null; // buyer's approved order, set on accept
+  created_at: string;
+  decided_at: string | null;
+}
+
+/** Orders created by an accepted market deal carry this note prefix. Their stock is already on the shelf. */
+export const MARKET_ORDER_NOTE = "market:";
+export const isMarketOrder = (o: Pick<Order, "note">): boolean => !!o.note?.startsWith(MARKET_ORDER_NOTE);

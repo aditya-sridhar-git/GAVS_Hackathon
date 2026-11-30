@@ -2,33 +2,37 @@
 
 /* Dark-first theme. */
 :root {
-  color-scheme: dark;
-  --bg: #090b0f;
-  --surface: #12151b;
-  --surface-2: #1a1e26;
-  --surface-3: #232833;
-  --border: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --text: #eef0f3;
-  --text-2: #a4abb8;
-  --text-3: #6c7380;
-  --brand: #34d399;
-  --brand-2: #22d3ee;
-  --brand-ink: #04140d;
-  --brand-soft: rgba(52, 211, 153, 0.12);
-  /* data-viz slots (reference palette, dark steps) */
-  --series-1: #3987e5;
-  --series-2: #d95926;
-  --track: #232833;
-  /* status: always paired with an icon + label */
-  --good: #34d399;
-  --good-text: #4ade80;
-  --good-soft: rgba(52, 211, 153, 0.12);
-  --warning: #fab219;
-  --warning-text: #fbbf24;
-  --warning-soft: rgba(250, 178, 25, 0.12);
-  --critical: #f26b6b;
-  --critical-soft: rgba(242, 107, 107, 0.13);
+  color-scheme: light;
+  /* Mint paper, white cards, navy ink — kirana khata palette */
+  --bg: #eaf3ee;
+  --surface: #ffffff;
+  --surface-2: #f1f7f3;
+  --surface-3: #dcebe2;
+  --border: rgba(14, 47, 63, 0.08);
+  --border-strong: rgba(14, 47, 63, 0.16);
+  --text: #0e2f3f;
+  --text-2: #4a6170;
+  --text-3: #7d909b;
+  --brand: #1e9f62;
+  --brand-2: #16855a;
+  --brand-ink: #ffffff;
+  --brand-soft: rgba(30, 159, 98, 0.12);
+  --navy: #0e2f3f;
+  --navy-2: #163f53;
+  --marigold: #f0782a;
+  --series-1: #2f6fd1;
+  --series-2: #f0782a;
+  --track: #dcebe2;
+  --good: #1e9f62;
+  --good-text: #157a49;
+  --good-soft: rgba(30, 159, 98, 0.12);
+  --warning: #e9a31a;
+  --warning-text: #9a6200;
+  --warning-soft: rgba(233, 163, 26, 0.16);
+  --critical: #e0484e;
+  --critical-soft: rgba(224, 72, 78, 0.12);
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 1px 2px rgba(14, 47, 63, 0.06), 0 10px 24px -14px rgba(22, 90, 62, 0.28);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.05 0 0 0 0 0.18 0 0 0 0 0.25 0 0 0 .16 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 @theme inline {
@@ -56,8 +60,12 @@
   --color-warning-soft: var(--warning-soft);
   --color-critical: var(--critical);
   --color-critical-soft: var(--critical-soft);
-  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --color-navy: var(--navy);
+  --color-navy-2: var(--navy-2);
+  --color-marigold: var(--marigold);
+  --font-sans: var(--font-body), system-ui, sans-serif;
+  --font-display: var(--font-display-face), var(--font-body), system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
 }
 
 html,
@@ -68,19 +76,70 @@ body {
 
 body {
   font-family: var(--font-sans);
+  font-size: 15.5px;
   overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
+  background-color: var(--bg);
   background-image:
-    radial-gradient(60rem 30rem at 85% -10%, rgba(34, 211, 238, 0.08), transparent 60%),
-    radial-gradient(50rem 30rem at -10% -5%, rgba(52, 211, 153, 0.09), transparent 60%);
+    var(--grain),
+    radial-gradient(40rem 24rem at 100% -5%, rgba(30, 159, 98, 0.12), transparent 60%),
+    radial-gradient(36rem 22rem at -10% 10%, rgba(240, 120, 42, 0.06), transparent 60%);
+  background-size: 160px 160px, auto, auto;
   background-attachment: fixed;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+@layer components {
+/* Raised paper card: white face, top highlight, soft green-tinted drop */
+.paper {
+  background-color: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+/* Navy khata (ledger) card: ruled lines + red margin rule + grain */
+.khata {
+  position: relative;
+  color: #f2f7f4;
+  background-color: var(--navy);
+  background-image:
+    var(--grain),
+    linear-gradient(90deg, transparent 22px, rgba(240, 98, 98, 0.55) 22px, rgba(240, 98, 98, 0.55) 23.5px, transparent 23.5px),
+    repeating-linear-gradient(180deg, transparent 0 27px, rgba(255, 255, 255, 0.07) 27px 28px),
+    radial-gradient(26rem 14rem at 100% 0%, rgba(30, 159, 98, 0.35), transparent 70%);
+  background-size: 160px 160px, auto, auto, auto;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 20px 40px -18px rgba(14, 47, 63, 0.6);
+}
+.khata {
+  --text: #f2f7f4;
+  --text-2: #b9cbd3;
+  --text-3: #8aa3ae;
+  --border: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.2);
+  --critical: #ff8085;
+  --warning-text: #ffc35a;
+}
+
+/* Mint tile: textured inset well, like the reference's payment rows */
+.well {
+  background-color: var(--surface-2);
+  background-image: var(--grain);
+  background-size: 160px 160px;
+  box-shadow: inset 0 1px 2px rgba(14, 47, 63, 0.05);
+}
 }
 
 input,
 select,
 textarea {
   font-size: 16px; /* stops iOS zooming into inputs */
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 .tabular {
@@ -89,26 +148,26 @@ textarea {
 
 /* Gradient text + glow for hero numbers */
 .text-gradient {
-  background: linear-gradient(120deg, var(--brand), var(--brand-2));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--brand);
 }
 
 .glow-critical {
-  background:
-    radial-gradient(28rem 12rem at 0% 0%, rgba(242, 107, 107, 0.18), transparent 70%),
-    var(--surface);
+  background: radial-gradient(28rem 12rem at 0% 0%, rgba(224, 72, 78, 0.08), transparent 70%), var(--surface);
 }
 .glow-brand {
-  background:
-    radial-gradient(28rem 12rem at 100% 0%, rgba(52, 211, 153, 0.16), transparent 70%),
-    var(--surface);
+  background: radial-gradient(28rem 12rem at 100% 0%, rgba(30, 159, 98, 0.1), transparent 70%), var(--surface);
 }
 
+@layer components {
+/* Solid emerald button with a pressed-in bevel */
 .btn-glow {
-  background: linear-gradient(120deg, var(--brand), var(--brand-2));
-  box-shadow: 0 8px 30px -8px rgba(52, 211, 153, 0.55);
+  background: linear-gradient(180deg, #25b06e, var(--brand) 60%, #1a8f57);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.35) inset, 0 -2px 0 rgba(0, 0, 0, 0.12) inset, 0 8px 18px -8px rgba(30, 159, 98, 0.7);
+}
+.btn-marigold {
+  background: linear-gradient(180deg, #f68a43, var(--marigold) 60%, #dd6519);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.35) inset, 0 -2px 0 rgba(0, 0, 0, 0.12) inset, 0 8px 18px -8px rgba(240, 120, 42, 0.7);
+}
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -160,11 +219,10 @@ textarea {
 
 @media (hover: hover) {
   .lift {
-    transition: transform 0.2s, border-color 0.2s;
+    transition: transform 0.2s, box-shadow 0.2s;
   }
   .lift:hover {
     transform: translateY(-2px);
-    border-color: var(--border-strong);
   }
 }
 
@@ -186,7 +244,7 @@ textarea {
 }
 .tilt:hover {
   transition-duration: 0.12s, 0.3s;
-  box-shadow: 0 30px 60px -25px rgba(0, 0, 0, 0.8), 0 0 0 1px var(--border-strong);
+  box-shadow: 0 24px 40px -22px rgba(14, 47, 63, 0.35);
 }
 .tilt:active {
   transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(0.985);
@@ -196,7 +254,7 @@ textarea {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: radial-gradient(26rem circle at var(--gx, 50%) var(--gy, 50%), rgba(255, 255, 255, 0.09), transparent 45%);
+  background: radial-gradient(26rem circle at var(--gx, 50%) var(--gy, 50%), rgba(255, 255, 255, 0.35), transparent 45%);
   opacity: 0;
   transition: opacity 0.3s;
 }
@@ -217,24 +275,7 @@ textarea {
   initial-value: 0deg;
   inherits: false;
 }
-.border-spin::before {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  padding: 1px;
-  background: conic-gradient(from var(--angle), transparent 0 55%, var(--brand) 75%, var(--brand-2) 88%, transparent 100%);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  animation: spin-angle 6s linear infinite;
-  pointer-events: none;
-}
-.border-spin.critical::before {
-  background: conic-gradient(from var(--angle), transparent 0 55%, var(--critical) 78%, #fb923c 90%, transparent 100%);
-}
+/* .border-spin retired: plain cards read calmer */
 @keyframes spin-angle {
   to {
     --angle: 360deg;
@@ -257,7 +298,6 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .border-spin::before,
   .floaty {
     animation: none !important;
   }

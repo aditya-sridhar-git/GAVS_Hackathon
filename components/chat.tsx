@@ -135,7 +135,7 @@ export function Chat({ suggestions, aiEnabled }: { suggestions: string[]; aiEnab
                 <button
                   key={s}
                   onClick={() => send(s)}
-                  className="rise lift rounded-2xl border border-line bg-surface px-3 py-3 text-left text-sm text-ink-2 hover:text-ink"
+                  className="rise lift rounded-2xl paper px-3 py-3 text-left text-sm text-ink-2 hover:text-ink"
                   style={{ ["--d" as string]: `${80 + i * 40}ms` }}
                 >
                   {s}
@@ -149,7 +149,7 @@ export function Chat({ suggestions, aiEnabled }: { suggestions: string[]; aiEnab
             <div
               className={cn(
                 "rise max-w-[88%] px-4 py-3 text-[15px] leading-relaxed",
-                m.role === "user" ? "rounded-3xl rounded-br-md bg-gradient-to-br from-brand to-brand-2 font-medium text-brand-ink" : "rounded-3xl rounded-bl-md border border-line bg-surface",
+                m.role === "user" ? "rounded-3xl rounded-br-md bg-gradient-to-br from-brand to-brand-2 font-medium text-brand-ink" : "rounded-3xl rounded-bl-md paper",
               )}
             >
               {m.role === "assistant" ? <RichText text={m.text} /> : <div className="whitespace-pre-wrap">{m.text}</div>}
@@ -176,7 +176,7 @@ export function Chat({ suggestions, aiEnabled }: { suggestions: string[]; aiEnab
           </div>
         ))}
         {busy && (
-          <div className="flex w-fit items-center gap-1.5 rounded-3xl rounded-bl-md border border-line bg-surface px-4 py-3.5" aria-label="thinking…">
+          <div className="flex w-fit items-center gap-1.5 rounded-3xl rounded-bl-md paper px-4 py-3.5" aria-label="thinking…">
             {[0, 150, 300].map((d) => (
               <span key={d} className="h-2 w-2 animate-bounce rounded-full bg-ink-3" style={{ animationDelay: `${d}ms` }} />
             ))}
@@ -190,7 +190,7 @@ export function Chat({ suggestions, aiEnabled }: { suggestions: string[]; aiEnab
           e.preventDefault();
           send(input);
         }}
-        className="sticky bottom-24 mt-4 flex items-center gap-2 rounded-3xl border border-line-strong bg-surface/90 p-2 shadow-2xl shadow-black/50 backdrop-blur-xl"
+        className="sticky bottom-24 mt-4 flex items-center gap-2 rounded-[26px] border border-white bg-surface/95 p-2 shadow-[0_18px_40px_-16px_rgba(14,47,63,0.35)] backdrop-blur-xl"
       >
         <button
           type="button"

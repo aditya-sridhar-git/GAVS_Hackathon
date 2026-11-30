@@ -337,7 +337,7 @@ export function ScanFlow({ aiEnabled }: { aiEnabled: boolean }) {
         ))}
       </ul>
 
-      <div className="sticky bottom-24 rounded-3xl border border-line-strong bg-surface/90 p-3 shadow-2xl shadow-black/50 backdrop-blur-xl">
+      <div className="sticky bottom-24 rounded-[26px] border border-white bg-surface/95 p-3 shadow-[0_18px_40px_-16px_rgba(14,47,63,0.35)] backdrop-blur-xl">
         <div className="mb-2 flex justify-between text-sm">
           <span className="text-ink-2">{included.length} items</span>
           <span className="tabular font-semibold">

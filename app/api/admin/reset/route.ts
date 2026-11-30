@@ -1,5 +1,6 @@
 import { getStore } from "@/lib/db";
 import { errorResponse, hasSecret } from "@/lib/http";
+import { seedDemoListings } from "@/lib/marketplace";
 import { generateSeed } from "@/lib/seed";
 
 export const maxDuration = 60;
@@ -16,7 +17,8 @@ export async function POST(req: Request) {
   try {
     const seed = generateSeed();
     await store.resetDemo(seed);
-    return Response.json({ ok: true, shops: seed.shops.length, batches: seed.batches.length, events: seed.events.length });
+    const listings = await seedDemoListings(store);
+    return Response.json({ ok: true, listings, shops: seed.shops.length, batches: seed.batches.length, events: seed.events.length });
   } catch (e) {
     return errorResponse(e);
   }

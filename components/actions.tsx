@@ -16,14 +16,14 @@ export async function api<T = unknown>(url: string, init: { method?: string; bod
   return data as T;
 }
 
-export function CreateDraftButton({ label, disabled }: { label: string; disabled?: boolean }) {
+export function CreateDraftButton({ label, disabled, variant = "primary" }: { label: string; disabled?: boolean; variant?: "primary" | "cta" }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <div>
+    <div className={variant === "cta" ? "shrink-0" : undefined}>
       <button
-        className={btn.primary + " w-full"}
+        className={variant === "cta" ? btn.cta : btn.primary + " w-full"}
         disabled={busy || disabled}
         onClick={async () => {
           setBusy(true);
@@ -41,7 +41,7 @@ export function CreateDraftButton({ label, disabled }: { label: string; disabled
         {busy && <Loader2 className="h-4 w-4 animate-spin" />}
         {label}
       </button>
-      {error && <p className="mt-2 text-sm text-critical">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-sm text-critical">{error}</p>}
     </div>
   );
 }
