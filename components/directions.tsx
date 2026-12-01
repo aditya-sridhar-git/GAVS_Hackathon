@@ -112,7 +112,7 @@ const pin = (label: string, tone: "me" | "them") =>
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** Leaflet map with OpenStreetMap tiles, both shops pinned and the route drawn. */
-function RouteMap({ data }: { data: Directions }) {
+export function RouteMap({ data, fromLabel = "You" }: { data: Pick<Directions, "from" | "to" | "path" | "routed">; fromLabel?: string }) {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let map: import("leaflet").Map | null = null;
@@ -131,7 +131,7 @@ function RouteMap({ data }: { data: Directions }) {
       const path = data.path.length >= 2 ? data.path : [a, b];
       L.polyline(path, { color: "#ffffff", weight: 8, opacity: 0.9 }).addTo(map);
       L.polyline(path, { color: "#16a34a", weight: 5, opacity: 0.95, dashArray: data.routed ? undefined : "8 8" }).addTo(map);
-      L.marker(a, { icon: L.divIcon({ className: "", html: pin("You", "me"), iconSize: [0, 0] }), keyboard: false }).addTo(map);
+      L.marker(a, { icon: L.divIcon({ className: "", html: pin(escapeHtml(fromLabel), "me"), iconSize: [0, 0] }), keyboard: false }).addTo(map);
       L.marker(b, { icon: L.divIcon({ className: "", html: pin(escapeHtml(data.to.name), "them"), iconSize: [0, 0] }), keyboard: false }).addTo(map);
       map.fitBounds(L.latLngBounds([a, b, ...path]), { padding: [48, 48] });
     })();
@@ -139,6 +139,6 @@ function RouteMap({ data }: { data: Directions }) {
       cancelled = true;
       map?.remove();
     };
-  }, [data]);
+  }, [data, fromLabel]);
   return <div ref={el} className="absolute inset-0 z-0" />;
 }

@@ -1,5 +1,5 @@
 import type { SeedData, Store } from "./store";
-import type { AgentRun, AppUser, DealStatus, Distributor, Listing, MarketDeal, Order, OrderStatus, Shop } from "../types";
+import type { AgentRun, AppUser, DealStatus, Distributor, Listing, MarketDeal, Order, OrderStatus, Shop, TransportBooking } from "../types";
 import type { ListingFilter } from "./store";
 
 type Data = SeedData & { runs: AgentRun[]; users: AppUser[] };
@@ -169,6 +169,12 @@ export class MemoryStore implements Store {
     const x = this.d.deals.find((d) => d.id === id);
     if (!x || (expectStatus && x.status !== expectStatus)) return false;
     Object.assign(x, structuredClone(patch), { id });
+    return true;
+  }
+  async setDealTransport(id: string, transport: TransportBooking, expectId: string | null) {
+    const x = this.d.deals.find((d) => d.id === id);
+    if (!x || x.status !== "accepted" || (x.transport?.id ?? null) !== expectId) return false;
+    x.transport = structuredClone(transport);
     return true;
   }
 

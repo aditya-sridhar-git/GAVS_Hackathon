@@ -14,6 +14,7 @@ import type {
   Sku,
   SkuAlias,
   StockEvent,
+  TransportBooking,
 } from "../types";
 
 export interface SeedData {
@@ -86,6 +87,11 @@ export interface Store {
   getDeal(id: string): Promise<MarketDeal | null>;
   addDeal(deal: MarketDeal): Promise<void>;
   updateDeal(id: string, patch: Partial<MarketDeal>, expectStatus?: DealStatus): Promise<boolean>;
+  /**
+   * Sets an accepted deal's vehicle booking, only if its current booking id is
+   * still `expectId` (null = none). False when someone else changed it first.
+   */
+  setDealTransport(id: string, transport: TransportBooking, expectId: string | null): Promise<boolean>;
 
   addAgentRun(run: AgentRun): Promise<void>;
   listAgentRuns(shopId: string, limit?: number): Promise<AgentRun[]>;

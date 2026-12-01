@@ -2,6 +2,7 @@ import { ArrowRightLeft, CheckCheck, History, Users } from "lucide-react";
 import Link from "next/link";
 import { CreateDraftButton } from "@/components/actions";
 import { DirectionsButton } from "@/components/directions";
+import { TransportButton } from "@/components/transport";
 import { CountUp } from "@/components/count-up";
 import { OrderCard } from "@/components/order-card";
 import { Badge, Card, Empty, SectionTitle } from "@/components/ui";
@@ -22,8 +23,9 @@ export default async function OrdersPage() {
   const transfers = shop.open_to_joint_orders ? findTransferOffers(snap, snaps) : [];
   const history = snap.orders.filter((o) => o.status !== "pending_approval").slice(0, 15);
   // Market orders link to the deal, which names the seller to get directions to.
-  const sellerByDeal = new Map(history.some(isMarketOrder) ? (await getStore().listDeals(shop.id)).map((d) => [d.id, d.seller_shop_id]) : []);
-  const sellerOf = (note: string | null) => sellerByDeal.get((note ?? "").replace(/^market:/, ""));
+  const dealById = new Map(history.some(isMarketOrder) ? (await getStore().listDeals(shop.id)).map((d) => [d.id, d]) : []);
+  const dealOf = (note: string | null) => dealById.get((note ?? "").replace(/^market:/, ""));
+  const sellerOf = (note: string | null) => dealOf(note)?.seller_shop_id;
   const pendingTotal = snap.pending.reduce((s, o) => s + o.total, 0);
   const saving = joint.reduce((s, j) => s + j.est_saving, 0);
 
@@ -126,7 +128,10 @@ export default async function OrdersPage() {
                     {new Date(o.decided_at ?? o.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })} · {o.items.length} items
                   </div>
                   {isMarketOrder(o) && sellerOf(o.note) && (
-                    <DirectionsButton shopId={sellerOf(o.note)!} shopName={o.distributor_name.replace(/^Neighbour: /, "")} label="Directions to pick up" className="-ml-2.5" />
+                    <div className="-ml-2.5 flex flex-wrap">
+                      <DirectionsButton shopId={sellerOf(o.note)!} shopName={o.distributor_name.replace(/^Neighbour: /, "")} label="Directions to pick up" />
+                      <TransportButton dealId={dealOf(o.note)!.id} accepted booked={dealOf(o.note)!.transport} />
+                    </div>
                   )}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">

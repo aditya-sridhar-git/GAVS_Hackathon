@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { ListingFilter, SeedData, Store } from "./store";
-import type { AgentRun, AppUser, DealStatus, Distributor, Listing, MarketDeal, Order, OrderStatus, Shop, Sku } from "../types";
+import type { AgentRun, AppUser, DealStatus, Distributor, Listing, MarketDeal, Order, OrderStatus, Shop, Sku, TransportBooking } from "../types";
 
 // Server-only. Uses the service-role key; every table has RLS enabled with no
 // public policies, so the anon key can read nothing. Never import from a client component.
@@ -204,6 +204,16 @@ export class SupabaseStore implements Store {
     if (expectStatus) q = q.eq("status", expectStatus);
     const { data, error } = await q.select("id");
     if (error) throw new Error(error.message);
+    return (data ?? []).length > 0;
+  }
+  async setDealTransport(id: string, transport: TransportBooking, expectId: string | null) {
+    let q = this.db.from("market_deals").update({ transport }).eq("id", id).eq("status", "accepted");
+    q = expectId === null ? q.is("transport", null) : q.eq("transport->>id", expectId);
+    const { data, error } = await q.select("id");
+    if (error) {
+      if (/transport/.test(error.message)) throw new Error("Vehicle booking needs the database update in supabase/migrations/0004_transport.sql");
+      throw new Error(error.message);
+    }
     return (data ?? []).length > 0;
   }
 

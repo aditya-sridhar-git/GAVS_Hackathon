@@ -2,6 +2,7 @@ import { ArrowDownLeft, ArrowUpRight, History, MapPin, PackageOpen, Sparkles, St
 import Link from "next/link";
 import { DirectionsButton } from "@/components/directions";
 import { DealActions, PublishListing, RequestDeal, WithdrawListing } from "@/components/market";
+import { TransportButton } from "@/components/transport";
 import { Badge, Card, Empty, SectionTitle } from "@/components/ui";
 import { getStore } from "@/lib/db";
 import { loadMarket } from "@/lib/marketplace";
@@ -67,7 +68,10 @@ export default async function MarketPage() {
             {m.incoming.map((d) => (
               <li key={d.id} className="space-y-2.5 rounded-2xl bg-surface-2 p-3">
                 <DealLine deal={d} who={`${name(d.buyer_shop_id)} wants`} />
-                <DirectionsButton shopId={d.buyer_shop_id} shopName={name(d.buyer_shop_id)} className="-ml-2" />
+                <div className="-ml-2 flex flex-wrap">
+                  <DirectionsButton shopId={d.buyer_shop_id} shopName={name(d.buyer_shop_id)} />
+                  <TransportButton dealId={d.id} />
+                </div>
                 <DealActions dealId={d.id} role="seller" />
               </li>
             ))}
@@ -103,7 +107,10 @@ export default async function MarketPage() {
                 </div>
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-xs text-ink-2">{r.why}</p>
-                  <DirectionsButton shopId={r.listing.seller_shop_id} shopName={r.seller_name} className="-mr-2 -mt-1 shrink-0" />
+                  <div className="-mr-2 -mt-1 flex shrink-0 flex-wrap justify-end">
+                    <DirectionsButton shopId={r.listing.seller_shop_id} shopName={r.seller_name} />
+                    <TransportButton listingId={r.listing.id} qty={r.suggested_qty} />
+                  </div>
                 </div>
                 <RequestDeal listingId={r.listing.id} suggested={r.suggested_qty} max={r.listing.qty_available} unitPrice={r.listing.unit_price} />
               </li>
@@ -119,7 +126,10 @@ export default async function MarketPage() {
             {m.outgoing.map((d) => (
               <li key={d.id} className="space-y-2.5 rounded-2xl bg-surface-2 p-3">
                 <DealLine deal={d} who={`From ${name(d.seller_shop_id)}`} />
-                <DirectionsButton shopId={d.seller_shop_id} shopName={name(d.seller_shop_id)} className="-ml-2" />
+                <div className="-ml-2 flex flex-wrap">
+                  <DirectionsButton shopId={d.seller_shop_id} shopName={name(d.seller_shop_id)} />
+                  <TransportButton dealId={d.id} />
+                </div>
                 <DealActions dealId={d.id} role="buyer" />
               </li>
             ))}
@@ -202,7 +212,10 @@ export default async function MarketPage() {
                     </div>
                     <div className="shrink-0 text-right">
                       <div className="tabular text-sm font-semibold">{inr(l.unit_price, { decimals: 2 })}</div>
-                      <DirectionsButton shopId={l.seller_shop_id} shopName={l.seller_name} className="-mr-2" />
+                      <div className="-mr-2 flex flex-wrap justify-end">
+                        <DirectionsButton shopId={l.seller_shop_id} shopName={l.seller_name} />
+                        <TransportButton listingId={l.id} qty={1} />
+                      </div>
                     </div>
                   </div>
                   <RequestDeal listingId={l.id} suggested={1} max={l.qty_available} unitPrice={l.unit_price} />
@@ -229,7 +242,10 @@ export default async function MarketPage() {
                       {bought ? "from" : "to"} {name(bought ? d.seller_shop_id : d.buyer_shop_id)}
                     </div>
                     {d.status === "accepted" && (
-                      <DirectionsButton shopId={bought ? d.seller_shop_id : d.buyer_shop_id} shopName={name(bought ? d.seller_shop_id : d.buyer_shop_id)} label={bought ? "Directions to pick up" : "Directions"} className="-ml-2.5" />
+                      <div className="-ml-2.5 flex flex-wrap">
+                        <DirectionsButton shopId={bought ? d.seller_shop_id : d.buyer_shop_id} shopName={name(bought ? d.seller_shop_id : d.buyer_shop_id)} label={bought ? "Directions to pick up" : "Directions"} />
+                        <TransportButton dealId={d.id} accepted booked={d.transport} />
+                      </div>
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">

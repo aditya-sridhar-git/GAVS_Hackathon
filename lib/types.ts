@@ -215,6 +215,40 @@ export interface MarketDeal {
   order_id: string | null; // buyer's approved order, set on accept
   created_at: string;
   decided_at: string | null;
+  /** Goods vehicle booked to carry this deal from seller to buyer (see lib/transport.ts). */
+  transport?: TransportBooking | null;
+}
+
+export type VehicleType = "two_wheeler" | "three_wheeler" | "tata_ace" | "pickup_8ft" | "truck_14ft";
+
+/** Final, locked fare for a booked vehicle. All amounts in ₹. */
+export interface FareBreakdown {
+  base: number; // includes the first `base_km`
+  distance: number; // per-km charge beyond base_km
+  loading_help: number;
+  platform_fee: number;
+  gst: number;
+  total: number;
+}
+
+export interface TransportBooking {
+  id: string;
+  provider: "mock-porter" | "porter";
+  provider_ref: string; // the provider's order id
+  vehicle: VehicleType;
+  weight_kg: number;
+  distance_km: number;
+  loading_help: boolean;
+  fare: FareBreakdown;
+  booked_by_shop_id: string;
+  status: "booked" | "cancelled";
+  booked_at: string;
+  cancelled_at: string | null;
+  driver: { name: string; phone: string; vehicle_number: string };
+  pickup_otp: string;
+  tracking_url: string | null;
+  /** Mock only: how much faster than real time the simulated trip runs, fixed at booking. */
+  sim_speed?: number;
 }
 
 /** Orders created by an accepted market deal carry this note prefix. Their stock is already on the shelf. */
