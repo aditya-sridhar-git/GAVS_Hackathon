@@ -43,7 +43,7 @@ export function OrderCard({ order }: { order: Order }) {
   }
 
   return (
-    <div className={cn("overflow-hidden rounded-3xl border bg-surface transition-all duration-500", done === "approved" ? "border-good/50 opacity-60" : done ? "border-line opacity-40" : "border-line")}>
+    <div className={cn("overflow-hidden rounded-3xl border bg-surface transition-[opacity,border-color] duration-300", done === "approved" ? "border-good/50 opacity-60" : done ? "border-line opacity-40" : "border-line")}>
       <div className="flex items-center gap-3 p-4">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-surface-3 text-sm font-bold text-ink-2">
           {order.distributor_name

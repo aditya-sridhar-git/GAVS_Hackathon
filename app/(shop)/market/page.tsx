@@ -109,9 +109,9 @@ export default async function MarketPage() {
                     <div className="text-xs font-medium text-good-text">−{r.pct_off}% · save {inr(r.saving)}</div>
                   </div>
                 </div>
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-xs text-ink-2">{r.why}</p>
-                  <div className="-mr-2 -mt-1 flex shrink-0 flex-wrap justify-end">
+                <div className="space-y-1">
+                  <p className="max-w-[65ch] text-xs leading-relaxed text-ink-2">{r.why}</p>
+                  <div className="-ml-2.5 flex flex-wrap">
                     <DirectionsButton shopId={r.listing.seller_shop_id} shopName={r.seller_name} />
                     <TransportButton listingId={r.listing.id} qty={r.suggested_qty} />
                   </div>

@@ -69,7 +69,9 @@ export function Chat({ suggestions, aiEnabled }: { suggestions: string[]; aiEnab
   const chunksRef = useRef<Blob[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [msgs, busy]);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [msgs, busy]);
 
   async function send(text: string, audio?: { base64: string; mimeType: string }) {
     if (busy || (!text.trim() && !audio)) return;
@@ -190,7 +192,7 @@ export function Chat({ suggestions, aiEnabled }: { suggestions: string[]; aiEnab
           e.preventDefault();
           send(input);
         }}
-        className="sticky bottom-24 mt-4 flex items-center gap-2 rounded-[26px] border border-white bg-surface/95 p-2 shadow-[0_18px_40px_-16px_rgba(14,47,63,0.35)] backdrop-blur-xl"
+        className="sticky bottom-24 mt-4 flex items-center gap-2 rounded-[24px] dock p-2"
       >
         <button
           type="button"

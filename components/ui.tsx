@@ -2,20 +2,13 @@ import { AlertTriangle, CheckCircle2, CircleAlert } from "lucide-react";
 import type { BudgetView } from "@/lib/guardrails";
 import { cn, inr } from "@/lib/util";
 import { CountUp } from "./count-up";
-import { Tilt } from "./tilt";
 
-export function Card({ className, children, delay = 0, tilt = false }: { className?: string; children: React.ReactNode; delay?: number; tilt?: boolean }) {
-  const delayStyle = { ["--d" as string]: `${delay}ms` };
-  if (tilt) {
-    // Entrance animation on the wrapper; the tilt transform lives on the card itself.
-    return (
-      <section className="rise" style={delayStyle}>
-        <Tilt className={cn("paper rounded-[26px] p-4", className)}>{children}</Tilt>
-      </section>
-    );
-  }
+/** `tilt` is accepted for old call sites and ignored: the 3D hover was retired. */
+export function Card({ className, children, delay = 0 }: { className?: string; children: React.ReactNode; delay?: number; tilt?: boolean }) {
+  // Entrance stagger is capped so content further down never waits long.
+  const delayStyle = { ["--d" as string]: `${Math.min(delay, 160)}ms` };
   return (
-    <section className={cn("rise paper rounded-[26px] p-4", className)} style={delayStyle}>
+    <section className={cn("rise paper rounded-[22px] p-4", className)} style={delayStyle}>
       {children}
     </section>
   );
@@ -24,7 +17,7 @@ export function Card({ className, children, delay = 0, tilt = false }: { classNa
 export function SectionTitle({ children, right, icon: Icon }: { children: React.ReactNode; right?: React.ReactNode; icon?: React.ComponentType<{ className?: string }> }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-2">
-      <h2 className="flex items-center gap-2 text-lg font-semibold text-ink">
+      <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-ink">
         {Icon && <Icon className="h-4 w-4 text-ink-3" />}
         {children}
       </h2>
@@ -65,29 +58,33 @@ export function Badge({ tone = "neutral", children, icon = true }: { tone?: Tone
 export function Stat({ label, value, sub, tone, prefix }: { label: string; value: number | string; sub?: string; tone?: Tone; prefix?: string }) {
   const Icon = tone ? toneIcon[tone] : null;
   return (
-    <div className="paper rounded-2xl p-3">
+    <div className="paper rounded-[18px] p-3">
       <div className="flex items-center gap-1 text-xs text-ink-3">
         {Icon && <Icon className={cn("h-3.5 w-3.5 shrink-0", tone === "critical" && "text-critical", tone === "warning" && "text-warning-text", tone === "good" && "text-good-text")} />}
         <span className="truncate">{label}</span>
       </div>
-      <div className="font-display tabular mt-1 text-xl font-semibold text-ink">{typeof value === "number" ? <CountUp value={value} prefix={prefix} /> : value}</div>
+      <div className="tabular mt-1 text-xl font-semibold tracking-tight text-ink">{typeof value === "number" ? <CountUp value={value} prefix={prefix} /> : value}</div>
       {sub && <div className="mt-0.5 truncate text-xs text-ink-3">{sub}</div>}
     </div>
   );
 }
 
+/*
+ * Buttons: every pressable scales to 0.97 on :active (160ms ease-out, from the
+ * theme default), so the press registers under the finger, not on release.
+ */
+const press = "transition-[transform,background-color,color,box-shadow,opacity] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40";
+
 export const btn = {
-  primary:
-    "btn-glow inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-3 text-[15px] font-semibold text-brand-ink disabled:opacity-40 disabled:shadow-none active:scale-[0.97] transition",
-  secondary:
-    "paper inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold text-navy hover:bg-surface-2 disabled:opacity-40 active:scale-[0.97] transition",
-  cta: "btn-marigold inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold text-white disabled:opacity-40 active:scale-[0.97] transition",
-  ghost: "inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm font-medium text-ink-2 hover:bg-surface-2 disabled:opacity-40",
-  danger:
-    "paper inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold text-critical hover:bg-critical-soft disabled:opacity-40 active:scale-[0.97] transition",
+  primary: `btn-glow inline-flex items-center justify-center gap-2 rounded-[14px] px-4 py-3 text-[15px] font-semibold text-brand-ink disabled:shadow-none ${press}`,
+  secondary: `paper inline-flex items-center justify-center gap-2 rounded-[14px] px-4 py-3 text-sm font-semibold text-ink hover:bg-surface-2 ${press}`,
+  cta: `btn-marigold inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold text-white ${press}`,
+  ghost: `inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm font-medium text-ink-2 hover:bg-surface-2 hover:text-ink ${press}`,
+  danger: `paper inline-flex items-center justify-center gap-2 rounded-[14px] px-4 py-3 text-sm font-semibold text-critical hover:bg-critical-soft ${press}`,
 };
 
-export const input = "well w-full rounded-2xl border border-line px-3.5 py-3 text-ink outline-none transition focus:border-brand focus:bg-surface focus:ring-4 focus:ring-brand/15 placeholder:text-ink-3";
+export const input =
+  "w-full rounded-[14px] bg-surface px-3.5 py-3 text-ink shadow-[0_0_0_1px_var(--border-strong)] outline-none transition-[box-shadow] placeholder:text-ink-3 focus:shadow-[0_0_0_1px_var(--brand),0_0_0_4px_var(--brand-soft)]";
 
 /**
  * Weekly budget: approved spend + khata reserve as filled segments, the rest
@@ -103,7 +100,7 @@ export function BudgetMeter({ budget }: { budget: BudgetView }) {
       <div className="flex items-end justify-between">
         <div>
           <div className="text-xs text-ink-3">Left this week</div>
-          <div className="font-display tabular text-3xl font-semibold tracking-tight">
+          <div className="tabular text-3xl font-semibold tracking-[-0.03em]">
             <CountUp value={budget.available} prefix="₹" />
           </div>
         </div>
@@ -138,5 +135,5 @@ function Legend({ color, label, value }: { color: string; label: string; value: 
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="well rounded-2xl px-3 py-5 text-center text-sm text-ink-2">{children}</p>;
+  return <p className="well rounded-[16px] px-3 py-5 text-center text-sm text-ink-2">{children}</p>;
 }

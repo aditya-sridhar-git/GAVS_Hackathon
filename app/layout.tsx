@@ -1,10 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Baloo_2, Mukta } from "next/font/google";
+import { Inter, Noto_Sans_Devanagari } from "next/font/google";
 import "./globals.css";
 
-// Both faces carry Devanagari, so Hindi shops read as well as English ones.
-const display = Baloo_2({ variable: "--font-display-face", subsets: ["latin", "devanagari"], weight: ["500", "600", "700"] });
-const body = Mukta({ variable: "--font-body", subsets: ["latin", "devanagari"], weight: ["400", "500", "600", "700"] });
+// Inter for Latin; Noto Sans Devanagari picks up Hindi glyphs through the font stack.
+const body = Inter({ variable: "--font-body", subsets: ["latin"] });
+const deva = Noto_Sans_Devanagari({ variable: "--font-deva", subsets: ["devanagari"], weight: ["400", "500", "600", "700"] });
 
 export const metadata: Metadata = {
   title: "Dukaan Saathi",
@@ -18,14 +18,14 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#eaf3ee",
+  themeColor: "#f5f5f2",
   colorScheme: "light",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className={`${display.variable} ${body.variable} antialiased`}>{children}</body>
+      <body className={`${body.variable} ${deva.variable} antialiased`}>{children}</body>
     </html>
   );
 }

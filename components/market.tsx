@@ -55,7 +55,7 @@ export function RequestDeal({ listingId, suggested, max, unitPrice }: { listingI
     <div>
       <div className="flex items-center gap-2">
         <Stepper value={qty} max={max} onChange={setQty} />
-        <button className={btn.primary + " flex-1 py-2.5"} disabled={!!busy} onClick={() => run("req", () => api("/api/market/deals", { body: { listing_id: listingId, qty } }))}>
+        <button className={btn.primary + " tabular min-w-0 flex-1 whitespace-nowrap py-2.5"} disabled={!!busy} onClick={() => run("req", () => api("/api/market/deals", { body: { listing_id: listingId, qty } }))}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           Request · {inr(Math.round(qty * unitPrice))}
         </button>

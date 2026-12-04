@@ -43,17 +43,17 @@ export default async function Home() {
           <span className="rise inline-flex items-center gap-2 rounded-full paper px-3 py-1 text-xs text-ink-2 backdrop-blur">
             <span className="h-1.5 w-1.5 rounded-full bg-brand" /> AI stock assistant for kiranas
           </span>
-          <h1 className="rise mt-5 text-[2.6rem] font-semibold leading-[1.02] tracking-tight sm:text-6xl lg:text-7xl" style={{ ["--d" as string]: "60ms" }}>
+          <h1 className="rise mt-5 text-[2.5rem] font-semibold leading-[1.04] tracking-[-0.035em] sm:text-6xl lg:text-7xl" style={{ ["--d" as string]: "60ms" }}>
             Stop losing money to <span className="text-gradient">dead stock.</span>
           </h1>
           <p className="rise mt-5 max-w-md text-lg text-ink-2" style={{ ["--d" as string]: "120ms" }}>
             Knows what&apos;s expiring, what&apos;s running out, and what to order, from the bills you already have.
           </p>
           <div className="rise mt-8 flex flex-wrap gap-3" style={{ ["--d" as string]: "180ms" }}>
-            <Link href="/signup" className="btn-glow inline-flex items-center gap-2 rounded-2xl px-5 py-3.5 font-semibold text-brand-ink transition active:scale-95">
+            <Link href="/signup" className="btn-glow inline-flex items-center gap-2 rounded-[14px] px-5 py-3.5 font-semibold text-brand-ink transition-[transform,background-color] active:scale-[0.97]">
               Set up your shop <ArrowRight className="h-4 w-4" />
             </Link>
-            <a href="#demo" className="inline-flex items-center gap-2 rounded-2xl paper px-5 py-3.5 font-medium backdrop-blur transition hover:border-line-strong">
+            <a href="#demo" className="inline-flex items-center gap-2 rounded-[14px] paper px-5 py-3.5 font-medium transition-[transform,background-color] hover:bg-surface-2 active:scale-[0.97]">
               Try a demo <ArrowDown className="h-4 w-4" />
             </a>
           </div>
@@ -73,8 +73,8 @@ export default async function Home() {
           ["1 week", "to start helping"],
         ].map(([v, l], i) => (
           <div key={l} className="rise min-w-0" style={{ ["--d" as string]: `${i * 60}ms` }}>
-            <Tilt className="h-full paper rounded-3xl p-4 sm:p-6">
-              <div className="depth-sm tabular truncate text-2xl font-semibold sm:text-4xl">{v}</div>
+            <Tilt className="h-full paper rounded-[20px] p-3.5 sm:p-6">
+              <div className="tabular whitespace-nowrap text-[1.15rem] font-semibold tracking-[-0.03em] sm:text-4xl">{v}</div>
               <div className="mt-1 text-xs text-ink-3 sm:text-sm">{l}</div>
             </Tilt>
           </div>
@@ -86,8 +86,8 @@ export default async function Home() {
         <ul className="grid min-w-0 grid-cols-2 gap-3">
           {features.map((f, i) => (
             <li key={f.title} className="rise min-w-0" style={{ ["--d" as string]: `${i * 50}ms` }}>
-              <Tilt className="h-full paper rounded-3xl p-4 sm:p-5">
-                <span className="depth grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-brand/25 to-brand-2/10 text-brand shadow-sm">
+              <Tilt className="h-full paper rounded-[20px] p-4 sm:p-5">
+                <span className="grid h-10 w-10 place-items-center rounded-[12px] bg-brand-soft text-brand">
                   <f.icon className="h-5 w-5" />
                 </span>
                 <div className="mt-4 font-semibold">{f.title}</div>
@@ -98,7 +98,7 @@ export default async function Home() {
         </ul>
 
         <div id="demo" className="rise min-w-0 scroll-mt-6" style={{ ["--d" as string]: "120ms" }}>
-          <Tilt max={4} className="paper rounded-[2rem] p-5 sm:p-6">
+          <Tilt className="paper rounded-[24px] p-5 sm:p-6">
             <h2 className="text-xl font-semibold">Try a demo shop</h2>
             <p className="mb-5 mt-0.5 text-sm text-ink-3">No sign-up · Koramangala, Bengaluru · 6 weeks of data</p>
             <div className="depth-sm">

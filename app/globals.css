@@ -1,38 +1,58 @@
 @import "tailwindcss";
 
-/* Dark-first theme. */
+/*
+ * Design system. Calm neutral paper, white cards outlined by a translucent
+ * shadow (not a solid border), one green accent. Motion follows Emil
+ * Kowalski's rules: custom ease-out curves, transform/opacity only, press
+ * feedback on every control, nothing animates that people see all day.
+ */
 :root {
   color-scheme: light;
-  /* Mint paper, white cards, navy ink — kirana khata palette */
-  --bg: #eaf3ee;
+
+  --bg: #f5f5f2;
   --surface: #ffffff;
-  --surface-2: #f1f7f3;
-  --surface-3: #dcebe2;
-  --border: rgba(14, 47, 63, 0.08);
-  --border-strong: rgba(14, 47, 63, 0.16);
-  --text: #0e2f3f;
-  --text-2: #4a6170;
-  --text-3: #7d909b;
-  --brand: #1e9f62;
-  --brand-2: #16855a;
+  --surface-2: #f1f1ed;
+  --surface-3: #e7e7e1;
+  --border: rgba(20, 23, 21, 0.08);
+  --border-strong: rgba(20, 23, 21, 0.15);
+  --text: #141715;
+  --text-2: #565c58;
+  --text-3: #8a8f8b;
+
+  --brand: #128a52;
+  --brand-2: #0e7445;
   --brand-ink: #ffffff;
-  --brand-soft: rgba(30, 159, 98, 0.12);
-  --navy: #0e2f3f;
-  --navy-2: #163f53;
-  --marigold: #f0782a;
+  --brand-soft: rgba(18, 138, 82, 0.1);
+  --navy: #141715;
+  --navy-2: #262a27;
+  --marigold: #e8732a;
+
   --series-1: #2f6fd1;
-  --series-2: #f0782a;
-  --track: #dcebe2;
-  --good: #1e9f62;
-  --good-text: #157a49;
-  --good-soft: rgba(30, 159, 98, 0.12);
-  --warning: #e9a31a;
-  --warning-text: #9a6200;
-  --warning-soft: rgba(233, 163, 26, 0.16);
-  --critical: #e0484e;
-  --critical-soft: rgba(224, 72, 78, 0.12);
-  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 1px 2px rgba(14, 47, 63, 0.06), 0 10px 24px -14px rgba(22, 90, 62, 0.28);
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.05 0 0 0 0 0.18 0 0 0 0 0.25 0 0 0 .16 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --series-2: #e8732a;
+  --track: #e7e7e1;
+  --good: #128a52;
+  --good-text: #0e7445;
+  --good-soft: rgba(18, 138, 82, 0.1);
+  --warning: #dc9a12;
+  --warning-text: #8f5b00;
+  --warning-soft: rgba(220, 154, 18, 0.14);
+  --critical: #d9413f;
+  --critical-soft: rgba(217, 65, 63, 0.1);
+
+  /* Translucent ring + two soft drops: reads as an edge on any background. */
+  --shadow-card: 0 0 0 1px rgba(20, 23, 21, 0.06), 0 1px 2px rgba(20, 23, 21, 0.04), 0 4px 12px -4px rgba(20, 23, 21, 0.05);
+  --shadow-raised: 0 0 0 1px rgba(20, 23, 21, 0.06), 0 2px 4px rgba(20, 23, 21, 0.04), 0 12px 32px -8px rgba(20, 23, 21, 0.14);
+
+  /* Easing (emil-design-eng): built-in curves are too weak. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Every Tailwind `transition` utility gets the strong ease-out and a UI-speed duration. */
+@theme {
+  --default-transition-duration: 160ms;
+  --default-transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @theme inline {
@@ -63,9 +83,14 @@
   --color-navy: var(--navy);
   --color-navy-2: var(--navy-2);
   --color-marigold: var(--marigold);
-  --font-sans: var(--font-body), system-ui, sans-serif;
-  --font-display: var(--font-display-face), var(--font-body), system-ui, sans-serif;
+  --font-sans: var(--font-body), var(--font-deva), system-ui, sans-serif;
+  --font-display: var(--font-body), var(--font-deva), system-ui, sans-serif;
   --font-mono: ui-monospace, monospace;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
 }
 
 html,
@@ -76,16 +101,10 @@ body {
 
 body {
   font-family: var(--font-sans);
-  font-size: 15.5px;
+  font-size: 15px;
+  line-height: 1.5;
   overflow-x: clip;
-  -webkit-tap-highlight-color: transparent;
-  background-color: var(--bg);
-  background-image:
-    var(--grain),
-    radial-gradient(40rem 24rem at 100% -5%, rgba(30, 159, 98, 0.12), transparent 60%),
-    radial-gradient(36rem 22rem at -10% 10%, rgba(240, 120, 42, 0.06), transparent 60%);
-  background-size: 160px 160px, auto, auto;
-  background-attachment: fixed;
+  font-feature-settings: "cv11", "ss01";
 }
 
 h1,
@@ -93,46 +112,22 @@ h2,
 h3,
 .font-display {
   font-family: var(--font-display);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
-@layer components {
-/* Raised paper card: white face, top highlight, soft green-tinted drop */
-.paper {
-  background-color: var(--surface);
-  box-shadow: var(--shadow-card);
+/* Controls are not content: no text selection or callout on long-press, no double-tap delay. */
+button,
+a,
+summary,
+[role="button"] {
+  touch-action: manipulation;
 }
-
-/* Navy khata (ledger) card: ruled lines + red margin rule + grain */
-.khata {
-  position: relative;
-  color: #f2f7f4;
-  background-color: var(--navy);
-  background-image:
-    var(--grain),
-    linear-gradient(90deg, transparent 22px, rgba(240, 98, 98, 0.55) 22px, rgba(240, 98, 98, 0.55) 23.5px, transparent 23.5px),
-    repeating-linear-gradient(180deg, transparent 0 27px, rgba(255, 255, 255, 0.07) 27px 28px),
-    radial-gradient(26rem 14rem at 100% 0%, rgba(30, 159, 98, 0.35), transparent 70%);
-  background-size: 160px 160px, auto, auto, auto;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 20px 40px -18px rgba(14, 47, 63, 0.6);
-}
-.khata {
-  --text: #f2f7f4;
-  --text-2: #b9cbd3;
-  --text-3: #8aa3ae;
-  --border: rgba(255, 255, 255, 0.1);
-  --border-strong: rgba(255, 255, 255, 0.2);
-  --critical: #ff8085;
-  --warning-text: #ffc35a;
-}
-
-/* Mint tile: textured inset well, like the reference's payment rows */
-.well {
-  background-color: var(--surface-2);
-  background-image: var(--grain);
-  background-size: 160px 160px;
-  box-shadow: inset 0 1px 2px rgba(14, 47, 63, 0.05);
-}
+button,
+summary,
+[role="button"] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 input,
@@ -142,32 +137,86 @@ textarea {
   color-scheme: light;
 }
 
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
 }
 
-/* Gradient text + glow for hero numbers */
+@layer components {
+  /* White card. Edge comes from the shadow ring, so it sits cleanly on any tint. */
+  .paper {
+    background-color: var(--surface);
+    box-shadow: var(--shadow-card);
+  }
+
+  /* Floating bars (bottom nav, chat composer, scan footer). */
+  .dock {
+    background-color: rgba(255, 255, 255, 0.86);
+    box-shadow: var(--shadow-raised);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+  }
+
+  /* The day's headline card: dark ink, one quiet highlight on top. */
+  .khata {
+    position: relative;
+    color: #f4f5f4;
+    background-color: var(--navy);
+    background-image: radial-gradient(28rem 14rem at 100% 0%, rgba(18, 138, 82, 0.22), transparent 70%);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset, 0 0 0 1px rgba(20, 23, 21, 0.9), 0 16px 32px -16px rgba(20, 23, 21, 0.45);
+    --text: #f4f5f4;
+    --text-2: #b4bab6;
+    --text-3: #868d89;
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --surface-2: rgba(255, 255, 255, 0.06);
+    --surface-3: rgba(255, 255, 255, 0.1);
+    --critical: #ff7a78;
+    --warning-text: #f5c25a;
+  }
+
+  /* Recessed tile inside a card. */
+  .well {
+    background-color: var(--surface-2);
+  }
+
+  /* Solid accent buttons. Flat colour, a 1px top highlight for material. */
+  .btn-glow {
+    background-color: var(--brand);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 0 0 1px var(--brand-2), 0 1px 2px rgba(20, 23, 21, 0.12);
+  }
+  .btn-marigold {
+    background-color: var(--marigold);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.2) inset, 0 0 0 1px #d0631e, 0 1px 2px rgba(20, 23, 21, 0.12);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-glow:hover {
+    background-color: var(--brand-2);
+  }
+  .btn-marigold:hover {
+    background-color: #d9671f;
+  }
+  .lift {
+    transition: box-shadow 200ms var(--ease-out);
+  }
+  .lift:hover {
+    box-shadow: var(--shadow-raised);
+  }
+}
+
 .text-gradient {
   color: var(--brand);
 }
 
-.glow-critical {
-  background: radial-gradient(28rem 12rem at 0% 0%, rgba(224, 72, 78, 0.08), transparent 70%), var(--surface);
-}
+.glow-critical,
 .glow-brand {
-  background: radial-gradient(28rem 12rem at 100% 0%, rgba(30, 159, 98, 0.1), transparent 70%), var(--surface);
-}
-
-@layer components {
-/* Solid emerald button with a pressed-in bevel */
-.btn-glow {
-  background: linear-gradient(180deg, #25b06e, var(--brand) 60%, #1a8f57);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.35) inset, 0 -2px 0 rgba(0, 0, 0, 0.12) inset, 0 8px 18px -8px rgba(30, 159, 98, 0.7);
-}
-.btn-marigold {
-  background: linear-gradient(180deg, #f68a43, var(--marigold) 60%, #dd6519);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.35) inset, 0 -2px 0 rgba(0, 0, 0, 0.12) inset, 0 8px 18px -8px rgba(240, 120, 42, 0.7);
-}
+  background: var(--surface);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -177,19 +226,18 @@ textarea {
   scrollbar-width: none;
 }
 
-/* Entrance motion: content rises in, staggered with --d */
+/*
+ * Entrance: short rise + fade. Pages are opened many times a day, so it stays
+ * small (6px, 280ms) and only stagger delays set via --d differ.
+ */
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
+    transform: translateY(6px);
   }
 }
 .rise {
-  animation: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: rise 280ms var(--ease-out) backwards;
   animation-delay: var(--d, 0ms);
 }
 
@@ -200,108 +248,57 @@ textarea {
 }
 .bar-grow {
   transform-origin: left;
-  animation: grow 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  animation-delay: var(--d, 150ms);
+  animation: grow 500ms var(--ease-out) both;
+  animation-delay: var(--d, 120ms);
 }
 
 @keyframes pulse-dot {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(242, 107, 107, 0.5);
+    box-shadow: 0 0 0 0 rgba(255, 122, 120, 0.45);
   }
   50% {
-    box-shadow: 0 0 0 6px rgba(242, 107, 107, 0);
+    box-shadow: 0 0 0 5px rgba(255, 122, 120, 0);
   }
 }
 .pulse-dot {
-  animation: pulse-dot 2s ease-in-out infinite;
+  animation: pulse-dot 2.4s ease-in-out infinite;
 }
 
-@media (hover: hover) {
-  .lift {
-    transition: transform 0.2s, box-shadow 0.2s;
-  }
-  .lift:hover {
-    transform: translateY(-2px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rise,
-  .bar-grow,
-  .pulse-dot {
-    animation: none !important;
-  }
-}
-
-/* ---------- 3D depth ---------- */
-.tilt {
-  position: relative;
-  transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-  transform-style: preserve-3d;
-  transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.3s;
-  will-change: transform;
-}
-.tilt:hover {
-  transition-duration: 0.12s, 0.3s;
-  box-shadow: 0 24px 40px -22px rgba(14, 47, 63, 0.35);
-}
-.tilt:active {
-  transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(0.985);
-}
-.tilt-glare {
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(26rem circle at var(--gx, 50%) var(--gy, 50%), rgba(255, 255, 255, 0.35), transparent 45%);
-  opacity: 0;
-  transition: opacity 0.3s;
-}
-.tilt:hover .tilt-glare {
-  opacity: 1;
-}
-/* Layers that float above a tilting card */
-.depth {
-  transform: translateZ(45px);
-}
-.depth-sm {
-  transform: translateZ(22px);
-}
-
-/* Animated gradient border (falls back to a static border where @property is unsupported) */
-@property --angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-/* .border-spin retired: plain cards read calmer */
-@keyframes spin-angle {
-  to {
-    --angle: 360deg;
-  }
-}
-
-/* Gentle float for decorative chips */
+/* Marketing-only drift for the landing hero chips. */
 @keyframes floaty {
   0%,
   100% {
     transform: translateY(0);
   }
   50% {
-    transform: translateY(-8px);
+    transform: translateY(-6px);
   }
 }
 .floaty {
-  animation: floaty 5s ease-in-out infinite;
+  animation: floaty 6s var(--ease-in-out) infinite;
   animation-delay: var(--fd, 0s);
 }
 
+/* Tilt was retired; keep the classes harmless for any leftover markup. */
+.depth,
+.depth-sm {
+  transform: none;
+}
+
+/* Reduced motion: drop movement, keep opacity so state changes still read. */
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  .rise {
+    animation: fade 200ms ease backwards;
+  }
+  .bar-grow,
+  .pulse-dot,
   .floaty {
     animation: none !important;
-  }
-  .tilt {
-    transform: none !important;
   }
 }

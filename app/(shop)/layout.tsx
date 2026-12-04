@@ -21,32 +21,33 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
     .join("");
   return (
     <div className="min-h-dvh pb-28">
-      <header className="sticky top-0 z-10 bg-bg/80 backdrop-blur-xl" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+      <header className="sticky top-0 z-10 bg-bg/85 backdrop-blur-xl backdrop-saturate-150" style={{ paddingTop: "env(safe-area-inset-top)" }}>
         <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-3">
           <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5">
-            <span className="font-display grid h-10 w-10 shrink-0 place-items-center rounded-full bg-navy text-sm font-bold text-white ring-2 ring-white shadow-md shadow-navy/20">{initials}</span>
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-navy text-[13px] font-semibold tracking-tight text-white">{initials}</span>
             <span className="min-w-0">
-              <span className="block truncate text-xs leading-tight text-brand">{shop.locality}</span>
-              <span className="block truncate text-[15px] font-semibold leading-tight">{shop.name}</span>
+              <span className="block truncate text-[15px] font-semibold leading-tight tracking-tight">{shop.name}</span>
+              <span className="block truncate text-xs leading-tight text-ink-3">{shop.locality}</span>
             </span>
           </Link>
-          {shop.is_demo && <span className="ml-auto shrink-0 rounded-full bg-surface-3 px-2 py-0.5 text-[11px] font-medium text-ink-2">demo</span>}
+          {shop.is_demo && <span className="ml-auto shrink-0 rounded-full bg-surface-3 px-2 py-0.5 text-[11px] font-medium text-ink-2">Demo</span>}
           <Link
             href="/market"
             aria-label={marketRequests ? `Neighbour market, ${marketRequests} requests waiting` : "Neighbour market"}
-            className={`${shop.is_demo ? "" : "ml-auto"} paper relative grid h-10 w-10 place-items-center rounded-full text-ink-2 transition hover:text-brand`}
+            className={`${shop.is_demo ? "" : "ml-auto"} relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-good-soft pl-2.5 pr-3 text-[13px] font-semibold text-good-text shadow-[0_0_0_1px_rgba(18,138,82,0.18)] transition-[background-color,transform] hover:bg-brand-soft active:scale-[0.96]`}
           >
-            <Handshake className="h-5 w-5" />
+            <Handshake className="h-[18px] w-[18px]" />
+            Market
             {marketRequests > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-critical px-1 text-[10px] font-bold text-white">{marketRequests}</span>
+              <span className="tabular absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-critical px-1 text-[10px] font-semibold text-white ring-2 ring-bg">{marketRequests}</span>
             )}
           </Link>
           <Link
             href="/settings"
             aria-label={t("settings", L)}
-            className={`paper grid h-10 w-10 place-items-center rounded-full text-ink-2 transition hover:text-brand`}
+            className={`paper grid h-9 w-9 place-items-center rounded-full text-ink-2 transition-[color,transform] hover:text-ink active:scale-[0.94]`}
           >
-            <Settings className="h-5 w-5" />
+            <Settings className="h-[18px] w-[18px]" />
           </Link>
         </div>
       </header>

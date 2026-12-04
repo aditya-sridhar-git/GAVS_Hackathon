@@ -1,14 +1,13 @@
-import { ArrowRight, ChevronDown, Flame, Handshake, Hourglass, MessageCircle, PackageX, Sparkles, Turtle } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronRight, Flame, Handshake, Hourglass, MessageCircle, PackageX, Sparkles, Tag, Turtle } from "lucide-react";
 import Link from "next/link";
 import { CreateDraftButton } from "@/components/actions";
 import { CountUp } from "@/components/count-up";
 import { GettingStarted } from "@/components/getting-started";
-import { Tilt } from "@/components/tilt";
 import { Card, BudgetMeter, Empty, SectionTitle } from "@/components/ui";
 import { briefMarket, composeBrief } from "@/lib/brief";
 import { getStore } from "@/lib/db";
 import { t } from "@/lib/i18n";
-import { loadMarket } from "@/lib/marketplace";
+import { loadMarket, type MarketView } from "@/lib/marketplace";
 import { requireShop } from "@/lib/session";
 import { buildSnapshot } from "@/lib/snapshot";
 import { cn, inr } from "@/lib/util";
@@ -47,12 +46,12 @@ export default async function Dashboard() {
       <div className="rise flex items-end justify-between gap-3">
         <div>
           <p className="text-sm text-ink-3">{new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "short" })}</p>
-          <h1 className="text-[1.75rem] font-semibold leading-tight">
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.03em]">
             {hello}, {shop.owner_name.split(" ")[0]}
           </h1>
         </div>
         {fest && (
-          <span className="paper inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs">
+          <span className="paper inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium">
             🪔 <span className="max-w-[9rem] truncate">{fest.name.split(" / ")[0]}</span>
             <span className="font-semibold text-brand">{fest.days_away}d</span>
           </span>
@@ -60,12 +59,12 @@ export default async function Dashboard() {
       </div>
 
       {/* Hero: the day's khata page */}
-      <section className="rise khata overflow-hidden rounded-[28px] py-5 pl-10 pr-5" style={{ ["--d" as string]: "60ms" }}>
+      <section className="rise khata overflow-hidden rounded-[24px] p-5" style={{ ["--d" as string]: "40ms" }}>
         <div className="flex items-center gap-2 text-sm text-ink-2">
-          <span className={cn("h-2 w-2 rounded-full bg-critical", m.value_at_risk > 0 && "pulse-dot")} />
+          <span className={cn("h-1.5 w-1.5 rounded-full bg-critical", m.value_at_risk > 0 && "pulse-dot")} />
           {t("moneyAtRisk", L)}
         </div>
-        <div className="font-display tabular mt-1 text-[3.25rem] font-bold leading-none">
+        <div className="tabular mt-2 text-[3rem] font-semibold leading-none tracking-[-0.04em]">
           <CountUp value={m.value_at_risk} prefix="₹" />
         </div>
         <p className="mt-3 max-w-[30ch] text-sm text-ink-2">
@@ -75,8 +74,11 @@ export default async function Dashboard() {
         </p>
       </section>
 
+      {/* Neighbour market: right under the headline, it's the fastest way to turn dead stock into cash */}
+      {market ? <MarketSpotlight market={market} /> : <MarketOff />}
+
       {/* Shelf check: one tap into each problem list */}
-      <section className="rise" style={{ ["--d" as string]: "100ms" }}>
+      <section className="rise" style={{ ["--d" as string]: "80ms" }}>
         <SectionTitle>{t("shelfCheck", L)}</SectionTitle>
         <div className="grid grid-cols-4 gap-2.5">
           <ShelfTile icon={PackageX} label={t("out", L)} value={m.out_count} tone="bg-critical-soft text-critical" href="/inventory?status=out" />
@@ -88,8 +90,8 @@ export default async function Dashboard() {
 
       {/* Drafts waiting */}
       {snap.pending.length > 0 && (
-        <Link href="/orders" className="rise lift flex items-center gap-3 rounded-[26px] border border-warning/40 bg-[#fff6e2] p-4 shadow-[0_10px_24px_-16px_rgba(154,98,0,0.5)]" style={{ ["--d" as string]: "120ms" }}>
-          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-lg shadow-sm">🧾</span>
+        <Link href="/orders" className="rise lift flex items-center gap-3 rounded-[22px] bg-[#fff8e8] p-4 shadow-[0_0_0_1px_rgba(220,154,18,0.28),0_1px_2px_rgba(143,91,0,0.06)] transition-transform active:scale-[0.98]" style={{ ["--d" as string]: "100ms" }}>
+          <span className="grid h-10 w-10 place-items-center rounded-[14px] bg-white text-lg shadow-[0_0_0_1px_rgba(220,154,18,0.2)]">🧾</span>
           <span className="min-w-0 flex-1">
             <span className="block font-semibold">{snap.pending.length} draft{snap.pending.length > 1 ? "s" : ""} to approve</span>
             <span className="tabular block text-sm text-ink-2">{inr(pendingTotal)}</span>
@@ -99,7 +101,7 @@ export default async function Dashboard() {
       )}
 
       {/* Act now: expiry carousel */}
-      <section className="rise" style={{ ["--d" as string]: "160ms" }}>
+      <section className="rise" style={{ ["--d" as string]: "120ms" }}>
         <SectionTitle right={snap.expiring.length > 0 && <span className="text-xs text-ink-3">{snap.expiring.length} item{snap.expiring.length === 1 ? "" : "s"}</span>}>{t("expiring", L)}</SectionTitle>
         {snap.expiring.length === 0 ? (
           <Empty>All clear 👍</Empty>
@@ -108,16 +110,16 @@ export default async function Dashboard() {
             {snap.expiring.slice(0, 8).map((e) => {
               const urgent = e.risk.days_to_expiry <= 7;
               return (
-                <Tilt key={e.risk.batch_id} max={6} className="paper w-[15.5rem] shrink-0 snap-start rounded-[24px] p-4">
+                <div key={e.risk.batch_id} className="paper w-[15rem] shrink-0 snap-start rounded-[20px] p-4">
                   <div className="flex items-start justify-between gap-3">
-                    <div className={cn("depth grid h-12 w-12 shrink-0 place-items-center rounded-2xl", urgent ? "bg-critical-soft text-critical" : "bg-warning-soft text-warning-text")}>
+                    <div className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-[14px]", urgent ? "bg-critical-soft text-critical" : "bg-warning-soft text-warning-text")}>
                       <div className="text-center leading-none">
                         <div className="tabular text-lg font-bold">{e.risk.expired ? "!" : e.risk.days_to_expiry}</div>
                         <div className="text-[9px] font-medium uppercase">{e.risk.expired ? "exp" : "days"}</div>
                       </div>
                     </div>
                     <div className="tabular text-right">
-                      <div className="font-display text-lg font-semibold">{inr(e.risk.value_at_risk)}</div>
+                      <div className="text-lg font-semibold tracking-tight">{inr(e.risk.value_at_risk)}</div>
                       <div className="text-xs text-ink-3">{e.risk.units_at_risk} pcs</div>
                     </div>
                   </div>
@@ -125,7 +127,7 @@ export default async function Dashboard() {
                   <div className={cn("mt-3 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold", ACTION_STYLE[e.action.kind])} title={e.action.detail}>
                     {e.action.label}
                   </div>
-                </Tilt>
+                </div>
               );
             })}
           </div>
@@ -133,36 +135,12 @@ export default async function Dashboard() {
       </section>
 
       {/* Budget */}
-      <Card delay={200} tilt>
+      <Card delay={140}>
         <BudgetMeter budget={snap.budget} />
       </Card>
 
-      {/* Neighbour market */}
-      {market && (market.recommendations.length > 0 || market.incoming.length > 0 || market.suggestions.length > 0) && (
-        <Link href="/market" className="rise block" style={{ ["--d" as string]: "220ms" }}>
-          <div className="paper flex items-center gap-3 rounded-[26px] p-4 transition hover:bg-surface-2">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-good-soft text-good-text">
-              <Handshake className="h-5 w-5" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="font-semibold">Neighbour market</div>
-              <div className="truncate text-xs text-ink-3">
-                {[
-                  market.incoming.length > 0 && `${market.incoming.length} request${market.incoming.length > 1 ? "s" : ""} for your stock`,
-                  market.recommendations.length > 0 && `${market.recommendations.length} deal${market.recommendations.length > 1 ? "s" : ""} nearby, save ${inr(market.recommendations.reduce((x, r) => x + r.saving, 0))}`,
-                  market.suggestions.length > 0 && `${market.suggestions.length} item${market.suggestions.length > 1 ? "s" : ""} you could sell`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </div>
-            </div>
-            <ArrowRight className="h-4 w-4 shrink-0 text-ink-3" />
-          </div>
-        </Link>
-      )}
-
       {/* Running out */}
-      <Card delay={240}>
+      <Card delay={160}>
         <SectionTitle right={<Link href="/inventory?status=out" className="text-xs font-medium text-brand">All</Link>}>{t("runningLow", L)}</SectionTitle>
         {short.length === 0 ? (
           <Empty>Shelves look full</Empty>
@@ -172,10 +150,10 @@ export default async function Dashboard() {
               const out = r.status === "out";
               const cover = Math.min(1, (Number.isFinite(r.stats.days_cover) ? r.stats.days_cover : 0) / 7);
               return (
-                <div key={r.sku.id} className="well rounded-2xl p-3">
+                <div key={r.sku.id} className="well rounded-[14px] p-3">
                   <div className="truncate text-sm font-medium">{r.sku.name}</div>
                   <div className="mt-2 flex items-center gap-2">
-                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white">
+                    <div className="h-1 flex-1 overflow-hidden rounded-full bg-surface-3">
                       <div className={cn("bar-grow h-full rounded-full", out ? "bg-critical" : "bg-warning")} style={{ width: `${Math.max(4, cover * 100)}%` }} />
                     </div>
                     <span className={cn("tabular text-xs font-semibold", out ? "text-critical" : "text-warning-text")}>{out ? "0" : `~${Math.round(r.stats.stock)}`}</span>
@@ -188,7 +166,7 @@ export default async function Dashboard() {
       </Card>
 
       {/* Suggested order */}
-      <Card delay={280}>
+      <Card delay={160}>
         <SectionTitle icon={Sparkles}>{t("suggested", L)}</SectionTitle>
         {snap.plan.lines.length === 0 ? (
           <p className="text-ink-2">{snap.pending.length ? "Your drafts cover it." : "Nothing needed right now."}</p>
@@ -206,8 +184,8 @@ export default async function Dashboard() {
               {snap.plan.lines.length} items from {suppliers} supplier{suppliers === 1 ? "" : "s"}
               {snap.plan.held_back.length > 0 && `. Skipping ${snap.plan.held_back.length} with expiring stock.`}
             </p>
-            <div className="mt-4 flex items-center gap-3 rounded-full bg-navy p-1.5 pl-5 shadow-[0_14px_30px_-14px_rgba(14,47,63,0.7)]">
-              <div className="font-display tabular min-w-0 flex-1 truncate text-xl font-semibold text-white">
+            <div className="mt-4 flex items-center gap-3 rounded-full bg-navy p-1.5 pl-5">
+              <div className="tabular min-w-0 flex-1 truncate text-xl font-semibold tracking-tight text-white">
                 <CountUp value={snap.plan.total} prefix="₹" />
               </div>
               <CreateDraftButton label={t("createDraft", L)} variant="cta" />
@@ -217,14 +195,14 @@ export default async function Dashboard() {
       </Card>
 
       {/* WhatsApp preview */}
-      <Card delay={320} className="p-0">
+      <Card delay={160} className="p-0">
         <details className="group">
           <summary className="flex cursor-pointer list-none items-center gap-3 p-4">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#25d366]/15">
+            <span className="grid h-9 w-9 place-items-center rounded-[12px] bg-[#25d366]/12">
               <MessageCircle className="h-4.5 w-4.5 text-[#128c4a]" />
             </span>
             <span className="flex-1 text-sm font-medium">Morning WhatsApp brief</span>
-            <ChevronDown className="h-4 w-4 text-ink-3 transition group-open:rotate-180" />
+            <ChevronDown className="h-4 w-4 text-ink-3 transition-transform duration-200 group-open:rotate-180" />
           </summary>
           <div className="px-4 pb-4">
             <div className="rounded-2xl rounded-tl-sm bg-[#dcf8c6] p-3 text-sm leading-relaxed whitespace-pre-wrap text-[#1f2c22] shadow-sm">{composeBrief(snap, "whatsapp", briefMarket(market)).replace(/\*/g, "")}</div>
@@ -237,12 +215,104 @@ export default async function Dashboard() {
 
 function ShelfTile({ icon: Icon, label, value, tone, href }: { icon: React.ComponentType<{ className?: string }>; label: string; value: number | string; tone: string; href: string }) {
   return (
-    <Link href={href} className="paper lift flex min-w-0 flex-col items-center rounded-[22px] px-1 pb-2.5 pt-3 text-center focus-visible:outline-2 focus-visible:outline-brand">
-      <span className={cn("grid h-11 w-11 place-items-center rounded-2xl", tone)}>
+    <Link href={href} className="paper lift flex min-w-0 flex-col items-center rounded-[18px] px-1 pb-2.5 pt-3 text-center transition-transform active:scale-[0.96]">
+      <span className={cn("grid h-10 w-10 place-items-center rounded-[14px]", tone)}>
         <Icon className="h-5 w-5" />
       </span>
-      <span className="font-display tabular mt-1.5 max-w-full truncate text-lg font-semibold leading-tight">{typeof value === "number" ? <CountUp value={value} /> : value}</span>
+      <span className="tabular mt-1.5 max-w-full truncate text-lg font-semibold leading-tight tracking-tight">{typeof value === "number" ? <CountUp value={value} /> : value}</span>
       <span className="text-xs text-ink-3">{label}</span>
+    </Link>
+  );
+}
+
+const km = (d: number | null) => (d === null ? "nearby" : d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1)} km`);
+
+function MarketSpotlight({ market }: { market: MarketView }) {
+  const deals = market.recommendations.slice(0, 3);
+  const saving = market.recommendations.reduce((x, r) => x + r.saving, 0);
+  const requests = market.incoming.length;
+  const sellable = market.suggestions.length;
+  const shops = market.neighbours.length;
+  return (
+    <section className="rise paper overflow-hidden rounded-[22px]" style={{ ["--d" as string]: "60ms" }}>
+      <Link href="/market" className="flex items-center gap-3 bg-good-soft/70 px-4 py-3.5 transition-colors hover:bg-good-soft">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[14px] bg-brand text-brand-ink shadow-[0_1px_0_rgba(255,255,255,0.18)_inset]">
+          <Handshake className="h-5 w-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold tracking-tight">Neighbour market</span>
+          <span className="block truncate text-xs text-ink-2">
+            {shops} shop{shops === 1 ? "" : "s"} nearby{deals.length > 0 && ` · ${market.recommendations.length} deal${market.recommendations.length === 1 ? "" : "s"} for you`}
+          </span>
+        </span>
+        {saving > 0 ? (
+          <span className="shrink-0 text-right">
+            <span className="block text-[11px] text-ink-3">Save up to</span>
+            <span className="tabular block text-lg font-semibold leading-tight tracking-tight text-good-text">{inr(saving)}</span>
+          </span>
+        ) : (
+          <ArrowRight className="h-4 w-4 shrink-0 text-ink-3" />
+        )}
+      </Link>
+
+      {requests > 0 && (
+        <Link href="/market" className="flex items-center gap-2.5 border-t border-line bg-warning-soft/60 px-4 py-2.5 text-sm transition-colors hover:bg-warning-soft">
+          <span className="tabular grid h-5 min-w-5 place-items-center rounded-full bg-critical px-1.5 text-[11px] font-semibold text-white">{requests}</span>
+          <span className="min-w-0 flex-1 truncate font-medium">
+            {requests === 1 ? "A shop wants" : "Shops want"} to buy your stock
+          </span>
+          <span className="shrink-0 text-xs font-semibold text-warning-text">Reply</span>
+        </Link>
+      )}
+
+      {deals.length > 0 && (
+        <ul className="divide-y divide-line border-t border-line">
+          {deals.map((r) => (
+            <li key={r.listing.id}>
+              <Link href="/market" className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-2 active:bg-surface-2">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">{r.listing.name}</span>
+                  <span className="block truncate text-xs text-ink-3">
+                    {r.seller_name} · {km(r.distance_km)}
+                  </span>
+                </span>
+                <span className="tabular shrink-0 text-right">
+                  <span className="block text-sm font-semibold">{inr(r.listing.unit_price, { decimals: 2 })}</span>
+                  <span className="block text-xs font-medium text-good-text">−{r.pct_off}%</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-ink-3" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {sellable > 0 && (
+        <Link href="/market" className="flex items-center gap-2.5 border-t border-line px-4 py-3 text-sm transition-colors hover:bg-surface-2">
+          <Tag className="h-4 w-4 shrink-0 text-brand" />
+          <span className="min-w-0 flex-1 truncate text-ink-2">
+            Sell <span className="font-semibold text-ink">{sellable} slow item{sellable === 1 ? "" : "s"}</span> to neighbours
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-ink-3" />
+        </Link>
+      )}
+
+      {deals.length === 0 && requests === 0 && sellable === 0 && <p className="border-t border-line px-4 py-3 text-sm text-ink-3">No deals right now. We&apos;ll flag them here as neighbours list stock.</p>}
+    </section>
+  );
+}
+
+function MarketOff() {
+  return (
+    <Link href="/settings" className="rise paper lift flex items-center gap-3 rounded-[22px] p-4 transition-transform active:scale-[0.98]" style={{ ["--d" as string]: "60ms" }}>
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[14px] bg-good-soft text-good-text">
+        <Handshake className="h-5 w-5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold tracking-tight">Trade stock with neighbours</span>
+        <span className="block text-xs text-ink-3">Sell dead stock and buy cheaper from shops nearby. Turn it on in settings.</span>
+      </span>
+      <ArrowRight className="h-4 w-4 shrink-0 text-ink-3" />
     </Link>
   );
 }

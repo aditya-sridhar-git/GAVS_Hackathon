@@ -97,7 +97,7 @@ export function SignupWizard() {
         {STEPS.map((s, i) => (
           <div key={s} className="flex-1">
             <div className="h-1 overflow-hidden rounded-full bg-surface-3">
-              <div className={cn("h-full rounded-full bg-gradient-to-r from-brand to-brand-2 transition-all duration-500", i <= step ? "w-full" : "w-0")} />
+              <div className={cn("h-full rounded-full bg-gradient-to-r from-brand to-brand-2 w-full origin-left transition-transform duration-300", i <= step ? "scale-x-100" : "scale-x-0")} />
             </div>
             <div className={cn("mt-1.5 text-xs", i === step ? "text-ink" : "text-ink-3")}>{s}</div>
           </div>
