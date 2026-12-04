@@ -29,6 +29,7 @@ Next.js 15 (App Router) on Vercel
 ├─ app/(shop)/…          mobile-first PWA: Today · Stock · Scan · Orders · Ask · Settings
 ├─ app/insights          distributor/brand view (aggregated)
 ├─ app/api/agent         web chat → agent
+├─ app/api/telegram      Telegram bot webhook (same handler as WhatsApp; /setup registers it)
 ├─ app/api/whatsapp      Twilio webhook → approvals | photo ingest | agent (replies async via after())
 ├─ app/api/cron/daily-brief   scheduled agent (vercel.json)
 ├─ lib/agent/            Gemini tool loop with model fallback, deadlines and an audit trail (agent_runs)
@@ -60,6 +61,7 @@ With no keys set it runs on in-memory demo data (three Koramangala kiranas with 
    - `SESSION_SECRET` (any long random string; signs login cookies)
 4. Deploy. The first visit seeds the demo shops.
 5. **WhatsApp (optional)**: in the Twilio Console, open Messaging → Try it out → WhatsApp sandbox. Set "When a message comes in" to `https://<app>.vercel.app/api/whatsapp` (POST). Add `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_WHATSAPP_FROM` in Vercel, then save the owner's number in the app's Settings and join the sandbox from that phone.
+6. **Telegram (optional, easiest for alerts)**: in Telegram, message [@BotFather](https://t.me/BotFather), send `/newbot` and copy the token into `TELEGRAM_BOT_TOKEN`. Run `supabase/migrations/0005_telegram.sql` if you use Supabase. Deploy, then open `https://<app>.vercel.app/api/telegram/setup?key=<CRON_SECRET>` once to register the webhook. In the app, Settings → Telegram → Open Telegram → Start links the owner's chat. The morning brief and market alerts go to Telegram when it's linked, otherwise WhatsApp. Locally, run a tunnel (`ngrok http 3000`) and open the setup URL through it.
 
 Notes
 - Vercel Hobby allows one cron run per day, which is enough for the morning brief.

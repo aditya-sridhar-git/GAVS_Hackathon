@@ -46,9 +46,11 @@ export interface Shop {
   lng: number | null;
   market_radius_km: number;
   is_demo: boolean;
-  /** One-time code the owner sends on WhatsApp ("LINK 123456") to prove they own the number. */
+  /** One-time code the owner sends on WhatsApp or Telegram ("LINK 123456") to prove they own the number. */
   link_code: string | null;
   link_code_expires: string | null;
+  /** Telegram chat linked to this shop (supabase/migrations/0005_telegram.sql). Optional so older databases keep working. */
+  telegram_chat_id?: string | null;
   created_at: string;
 }
 

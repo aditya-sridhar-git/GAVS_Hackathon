@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, ExternalLink, Loader2, LocateFixed, LogOut, MessageCircle, RotateCcw, Unlink, UserRound } from "lucide-react";
+import { Check, Copy, ExternalLink, Loader2, LocateFixed, LogOut, MessageCircle, RotateCcw, Send, Unlink, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "./actions";
@@ -8,8 +8,8 @@ import { Badge, Card, SectionTitle, btn, input } from "./ui";
 
 interface Props {
   shop: { name: string; cash_budget: number; language: "en" | "hi"; open_to_joint_orders: boolean; lat: number | null; lng: number | null; market_radius_km: number };
-  account: { username: string | null; is_demo: boolean; owner_phone: string | null };
-  status: { store: "memory" | "supabase"; gemini: boolean; whatsapp: boolean; canReset: boolean };
+  account: { username: string | null; is_demo: boolean; owner_phone: string | null; telegram_linked: boolean };
+  status: { store: "memory" | "supabase"; gemini: boolean; whatsapp: boolean; telegram: boolean; canReset: boolean };
   distributors: { name: string; visits: string; returns: boolean }[];
 }
 
@@ -77,6 +77,8 @@ export function SettingsForm({ shop, account, status, distributors }: Props) {
         </div>
       </Card>
 
+      <TelegramLink linked={account.telegram_linked} configured={status.telegram} />
+
       <WhatsAppLink phone={account.owner_phone} configured={status.whatsapp} />
 
       <Card>
@@ -116,6 +118,10 @@ export function SettingsForm({ shop, account, status, distributors }: Props) {
           <li className="flex justify-between gap-2">
             <span>WhatsApp (Twilio)</span>
             {status.whatsapp ? <Badge tone="good">connected</Badge> : <Badge tone="warning">not set up</Badge>}
+          </li>
+          <li className="flex justify-between gap-2">
+            <span>Telegram bot</span>
+            {status.telegram ? <Badge tone="good">connected</Badge> : <Badge tone="warning">set TELEGRAM_BOT_TOKEN</Badge>}
           </li>
         </ul>
       </Card>
@@ -245,6 +251,85 @@ function WhatsAppLink({ phone, configured }: { phone: string | null; configured:
               aria-label="Unlink"
               onClick={async () => {
                 await api("/api/whatsapp-link", { method: "DELETE" });
+                router.refresh();
+              }}
+            >
+              <Unlink className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      )}
+      {error && <p className="mt-2 text-sm text-critical">{error}</p>}
+    </section>
+  );
+}
+
+function TelegramLink({ linked, configured }: { linked: boolean; configured: boolean }) {
+  const router = useRouter();
+  const [code, setCode] = useState<{ code: string; bot_username: string | null; tg_link: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function getCode() {
+    setBusy(true);
+    setError(null);
+    try {
+      setCode(await api("/api/telegram-link"));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section id="telegram" className="rise scroll-mt-20 rounded-3xl paper p-4">
+      <div className="flex items-center gap-3">
+        <span className="grid h-10 w-10 place-items-center rounded-2xl bg-[#229ed9]/15">
+          <Send className="h-5 w-5 text-[#1a7fb0]" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="font-medium">Telegram</div>
+          <div className="truncate text-xs text-ink-3">{linked ? "Linked · brief and alerts come here" : "Morning brief · alerts any time · approve by tap"}</div>
+        </div>
+        {linked && <Badge tone="good">linked</Badge>}
+      </div>
+
+      {!configured ? (
+        <p className="mt-3 text-xs text-ink-3">Telegram isn&apos;t set up on this server yet.</p>
+      ) : code ? (
+        <div className="mt-4 space-y-3">
+          <div className="rounded-2xl bg-surface-2 p-4 text-center">
+            <div className="text-xs text-ink-3">Open the bot and press Start{code.bot_username ? ` (@${code.bot_username})` : ""}, or send</div>
+            <div className="tabular mt-1 text-3xl font-semibold tracking-[0.15em]">LINK {code.code}</div>
+            <div className="mt-1 text-[11px] text-ink-3">Valid for 15 minutes</div>
+          </div>
+          {code.tg_link && (
+            <a href={code.tg_link} target="_blank" rel="noreferrer" className={btn.primary + " w-full"}>
+              <ExternalLink className="h-4 w-4" /> Open Telegram
+            </a>
+          )}
+          <button
+            className={btn.ghost + " w-full"}
+            onClick={() => {
+              setCode(null);
+              router.refresh();
+            }}
+          >
+            I&apos;ve pressed Start, refresh
+          </button>
+        </div>
+      ) : (
+        <div className="mt-4 flex gap-2">
+          <button className={btn.primary + " flex-1"} onClick={getCode} disabled={busy}>
+            {busy && <Loader2 className="h-4 w-4 animate-spin" />} {linked ? "Link a different chat" : "Link Telegram"}
+          </button>
+          {linked && (
+            <button
+              className={btn.danger + " px-3.5"}
+              aria-label="Unlink Telegram"
+              onClick={async () => {
+                await api("/api/telegram-link", { method: "DELETE" });
                 router.refresh();
               }}
             >

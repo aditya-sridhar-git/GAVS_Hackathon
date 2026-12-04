@@ -5,14 +5,14 @@ import { errorResponse, hasSecret } from "@/lib/http";
 import { createDraftOrders } from "@/lib/orders";
 import { buildSnapshot } from "@/lib/snapshot";
 import { uid } from "@/lib/util";
-import { inSession, sendReply, twilioConfigured } from "@/lib/whatsapp";
+import { canNotify, notifyOwner } from "@/lib/notify";
 
 export const maxDuration = 60;
 
 /**
  * The scheduled agent (vercel.json: 01:30 UTC = 07:00 IST). For every shop it
  * drafts a reorder within budget if none is waiting, then sends the morning brief
- * on WhatsApp. It only ever creates drafts; the owner approves.
+ * on Telegram or WhatsApp. It only ever creates drafts; the owner approves.
  */
 export async function GET(req: Request) {
   if (!hasSecret(req)) return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -34,12 +34,11 @@ export async function GET(req: Request) {
       }
       const market = shop.open_to_joint_orders ? await loadMarket(store, shop).catch(() => null) : null;
       const brief = composeBrief(snap, "whatsapp", briefMarket(market));
-      let sent = false;
-      if (shop.owner_phone && twilioConfigured()) {
+      let sent: string | false = false;
+      if (canNotify(shop)) {
         try {
-          // Business-initiated: buttons only if the owner wrote in the last 24h, else the typed commands in the text.
-          await sendReply(shop.owner_phone, { text: brief, buttons: briefButtons(snap, briefMarket(market)) }, { interactive: inSession(shop.owner_phone) });
-          sent = true;
+          // Telegram if linked (buttons always), else WhatsApp (buttons only within 24h of the owner's last message).
+          sent = (await notifyOwner(shop, { text: brief, buttons: briefButtons(snap, briefMarket(market)) })) ?? false;
         } catch (e) {
           console.error(`brief to ${shop.id} failed`, e);
         }

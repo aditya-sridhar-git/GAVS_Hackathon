@@ -50,6 +50,11 @@ export class SupabaseStore implements Store {
     if (error) throw new Error(error.message);
     return (data as Shop) ?? null;
   }
+  async findShopByTelegram(chatId: string) {
+    const { data, error } = await this.db.from("shops").select("*").eq("telegram_chat_id", chatId).limit(1).maybeSingle();
+    if (error) throw new Error(error.message);
+    return (data as Shop) ?? null;
+  }
   async findShopByLinkCode(code: string) {
     const { data, error } = await this.db.from("shops").select("*").eq("link_code", code).limit(1).maybeSingle();
     if (error) throw new Error(error.message);

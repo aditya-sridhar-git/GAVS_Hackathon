@@ -38,6 +38,9 @@ export class MemoryStore implements Store {
   async findShopByPhone(phone: string) {
     return this.d.shops.find((s) => s.owner_phone === phone) ?? null;
   }
+  async findShopByTelegram(chatId: string) {
+    return this.d.shops.find((s) => s.telegram_chat_id === chatId) ?? null;
+  }
   async findShopByLinkCode(code: string) {
     return this.d.shops.find((s) => s.link_code === code) ?? null;
   }

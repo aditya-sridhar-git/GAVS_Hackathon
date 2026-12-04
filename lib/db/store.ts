@@ -44,6 +44,7 @@ export interface Store {
   getShop(id: string): Promise<Shop | null>;
   findShopByPhone(phone: string): Promise<Shop | null>;
   findShopByLinkCode(code: string): Promise<Shop | null>;
+  findShopByTelegram(chatId: string): Promise<Shop | null>;
   createShop(shop: Shop, distributors: Distributor[]): Promise<void>;
   updateShop(id: string, patch: Partial<Shop>): Promise<void>;
 

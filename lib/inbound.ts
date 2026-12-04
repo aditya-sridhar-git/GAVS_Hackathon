@@ -23,7 +23,7 @@ export interface Inbound {
   verifiedOwner: boolean;
 }
 
-/** Handles one WhatsApp message (typed, or a button/list tap) and returns the reply. */
+/** Handles one WhatsApp or Telegram message (typed, or a button/list tap) and returns the reply. */
 export async function handleInbound(store: Store, shop: Shop, msg: Inbound): Promise<WaReply> {
   const hi = shop.language === "hi";
 
@@ -48,8 +48,8 @@ export async function handleInbound(store: Store, shop: Shop, msg: Inbound): Pro
       if (!msg.verifiedOwner) {
         return {
           text: hi
-            ? "Order approve karne ke liye Settings mein apna WhatsApp number jodein."
-            : "To approve orders from WhatsApp, add this number as the owner's number in Settings.",
+            ? "Order approve karne ke liye Settings mein apna WhatsApp ya Telegram jodein."
+            : "To approve orders here, link this WhatsApp number or Telegram chat in Settings.",
         };
       }
       const decision = YES.test(msg.text) ? "approve" : "reject";

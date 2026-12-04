@@ -9,7 +9,7 @@ export function GettingStarted({ shop }: { shop: Shop }) {
   const steps = [
     { done: true, icon: Check, title: "Shop created", sub: shop.name, href: null },
     { done: false, icon: Camera, title: "Scan your first bill", sub: "Adds stock + expiry dates", href: "/scan", primary: true },
-    { done: !!shop.owner_phone, icon: MessageCircle, title: "Link WhatsApp", sub: shop.owner_phone ? shop.owner_phone : "Morning brief + approve by reply", href: "/settings#whatsapp" },
+    { done: !!(shop.owner_phone || shop.telegram_chat_id), icon: MessageCircle, title: "Link Telegram or WhatsApp", sub: shop.owner_phone ? shop.owner_phone : shop.telegram_chat_id ? "Telegram linked" : "Morning brief + approve by reply", href: shop.owner_phone ? "/settings#whatsapp" : "/settings#telegram" },
     { done: true, icon: Wallet, title: "Weekly budget", sub: inr(shop.cash_budget), href: "/settings" },
   ];
   const doneCount = steps.filter((s) => s.done).length;
