@@ -1,7 +1,8 @@
 import { after } from "next/server";
 import { ensureSeeded, getStore } from "@/lib/db";
 import { handleInbound } from "@/lib/inbound";
-import { downloadMedia, fromWhatsApp, sendWhatsApp, twilioConfigured, twiml, validTwilioSignature } from "@/lib/whatsapp";
+import { replyText } from "@/lib/wa-reply";
+import { downloadMedia, fromWhatsApp, markInbound, sendReply, sendWhatsApp, twilioConfigured, twiml, validTwilioSignature } from "@/lib/whatsapp";
 
 export const maxDuration = 60;
 
@@ -32,6 +33,9 @@ export async function POST(req: Request) {
   const store = getStore();
   await ensureSeeded(store);
   const phone = fromWhatsApp(params.From ?? "");
+  if (phone) markInbound(phone);
+  // A tapped button or list row arrives with its id, which is a command ("ACCEPT 7631").
+  const text = params.ButtonPayload || params.ListId || params.Body || "";
 
   // "LINK 123456": prove this number belongs to the shop that issued the code.
   const link = (params.Body ?? "").match(/^\s*link\s+(\d{6})\s*$/i);
@@ -67,7 +71,7 @@ export async function POST(req: Request) {
         }
       }
     }
-    return handleInbound(store, shop!, { text: params.Body ?? "", media, verifiedOwner });
+    return handleInbound(store, shop!, { text, media, verifiedOwner });
   };
 
   // Twilio waits ~15s for a reply. The agent can take longer, so with REST
@@ -75,7 +79,7 @@ export async function POST(req: Request) {
   if (twilioConfigured()) {
     after(async () => {
       try {
-        await sendWhatsApp(phone, await work());
+        await sendReply(phone, await work());
       } catch (e) {
         console.error("whatsapp reply failed", e);
         await sendWhatsApp(phone, "Sorry, something went wrong. Please try again.").catch(() => {});
@@ -84,7 +88,8 @@ export async function POST(req: Request) {
     return twiml();
   }
   try {
-    return twiml(await work());
+    // Without REST credentials (local dev) the reply goes back inline, as text with typed commands.
+    return twiml(replyText(await work()));
   } catch (e) {
     console.error(e);
     return twiml("Sorry, something went wrong. Please try again.");

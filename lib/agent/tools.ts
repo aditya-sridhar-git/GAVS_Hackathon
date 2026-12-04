@@ -8,7 +8,9 @@ import { loadMarket } from "../marketplace";
 import { createDraftOrders } from "../orders";
 import { buildSnapshot, type ShopSnapshot } from "../snapshot";
 import type { AgentRun } from "../types";
-import { round } from "../util";
+import { inr, round } from "../util";
+import { parseCommand, runCommand } from "../wa-commands";
+import { itemCode, shortCode, type WaRow } from "../wa-reply";
 
 // Tools the agent can call. Deliberately absent: approving, placing or
 // paying for orders, and changing the budget. Those belong to the owner.
@@ -20,6 +22,8 @@ export interface ToolContext {
   channel: AgentRun["channel"];
   createdOrderIds: string[];
   snap?: ShopSnapshot;
+  /** Buttons for the owner from the latest tool that offered any (WhatsApp shows them under the reply). */
+  actions?: WaRow[];
 }
 
 async function snapshot(ctx: ToolContext): Promise<ShopSnapshot> {
@@ -144,6 +148,22 @@ export const TOOL_DECLARATIONS = [
     description:
       "Dead, slow or near-expiry stock this shop could list on the neighbour market, with a suggested discount price and which nearby shops sell it faster. Read-only: the owner publishes listings in the Market screen.",
     parametersJsonSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "get_directions",
+    description: "Road distance, travel time and a Google Maps link to the other shop in a market deal or listing. Pass the 4-character code from find_market_deals.",
+    parametersJsonSchema: { type: "object", properties: { code: { type: "string" } }, required: ["code"] },
+  },
+  {
+    name: "quote_transport",
+    description:
+      "Goods vehicle for a market deal or listing: load weight, distance, price for each vehicle and the best fit. For an accepted deal the owner gets buttons to book; you cannot book. Pass the deal or listing code.",
+    parametersJsonSchema: { type: "object", properties: { code: { type: "string" }, qty: { type: "number", description: "Units, for a listing estimate" } }, required: ["code"] },
+  },
+  {
+    name: "get_transport_status",
+    description: "Status of the vehicle booked for a market deal: stage, driver, vehicle number, times and final fare. Pass the deal code.",
+    parametersJsonSchema: { type: "object", properties: { code: { type: "string" } }, required: ["code"] },
   },
   {
     name: "match_item",
@@ -311,9 +331,11 @@ const handlers: Record<string, Handler> = {
     const m = await loadMarket(ctx.store, s.shop, ctx.now);
     if (!m) return { error: "Shop not found" };
     if (!s.shop.open_to_joint_orders) return { message: "The neighbour market is off for this shop. The owner can turn on 'Work with neighbour shops' in Settings." };
+    const recs = m.recommendations.slice(0, 8);
     return {
       neighbour_shops: m.neighbours.map((n) => ({ shop: n.shop.name, km: n.distance_km === null ? null : round(n.distance_km, 1) })),
-      recommended: m.recommendations.slice(0, 8).map((r) => ({
+      recommended: recs.map((r) => ({
+        code: shortCode(r.listing.id),
         item: r.listing.name,
         seller: r.seller_name,
         km: r.distance_km,
@@ -326,9 +348,17 @@ const handlers: Record<string, Handler> = {
         days_to_expiry: r.days_to_expiry,
         why: r.why,
       })),
-      requests_waiting_for_owner: m.incoming.map((d) => ({ buyer: m.shopNames.get(d.buyer_shop_id), item: d.name, qty: d.qty, total: d.total })),
-      my_open_requests: m.outgoing.map((d) => ({ seller: m.shopNames.get(d.seller_shop_id), item: d.name, qty: d.qty, total: d.total })),
-      how_to_act: "Owner opens Market (handshake icon at the top) to request, accept or decline.",
+      requests_waiting_for_owner: m.incoming.map((d) => ({ code: shortCode(d.id), buyer: m.shopNames.get(d.buyer_shop_id), item: d.name, qty: d.qty, total: d.total })),
+      my_open_requests: m.outgoing.map((d) => ({ code: shortCode(d.id), seller: m.shopNames.get(d.seller_shop_id), item: d.name, qty: d.qty, total: d.total })),
+      accepted_recently: m.pastDeals
+        .filter((d) => d.status === "accepted")
+        .slice(0, 5)
+        .map((d) => ({ code: shortCode(d.id), item: d.name, qty: d.qty, role: d.buyer_shop_id === s.shop.id ? "bought" : "sold", vehicle: d.transport?.status === "booked" ? d.transport.vehicle : null })),
+      how_to_act: "The owner acts by tapping the buttons shown under your reply on WhatsApp, or in the app's Market screen. You can't request, accept or decline.",
+      actions: [
+        ...m.incoming.map((d) => ({ id: `DEAL ${shortCode(d.id)}`, title: `Review ${d.qty} ${d.name}`, description: `${m.shopNames.get(d.buyer_shop_id) ?? ""} · ${inr(d.total)}` })),
+        ...recs.map((r) => ({ id: `PICK ${shortCode(r.listing.id)}`, title: `${r.listing.name} ${inr(r.listing.unit_price)}`, description: `${r.seller_name} · save ${inr(r.saving)}` })),
+      ],
     };
   },
 
@@ -338,6 +368,7 @@ const handlers: Record<string, Handler> = {
     if (!m) return { error: "Shop not found" };
     return {
       suggestions: m.suggestions.slice(0, 8).map((x) => ({
+        code: itemCode(x.sku_id),
         item: x.name,
         qty: x.qty,
         why: x.why,
@@ -348,9 +379,14 @@ const handlers: Record<string, Handler> = {
         nearby_shops_that_sell_it_faster: x.likely_buyers.slice(0, 3),
       })),
       already_listed: m.myListings.filter((l) => l.status === "active").map((l) => ({ item: l.name, qty_left: l.qty_available, price: l.unit_price })),
-      how_to_act: "Owner publishes from the Market screen.",
+      how_to_act: "The owner lists an item by tapping it under your reply on WhatsApp, or from the app's Market screen. You can't publish listings.",
+      actions: m.suggestions.slice(0, 8).map((x) => ({ id: `SELLPICK ${itemCode(x.sku_id)}`, title: `List ${x.name}`, description: `${x.qty} spare · ${x.why}` })),
     };
   },
+
+  get_directions: (a, ctx) => viaCommand(`ROUTE ${String(a.code ?? "")}`, ctx),
+  quote_transport: (a, ctx) => viaCommand(`VAN ${String(a.code ?? "")}${Number(a.qty) > 0 ? ` ${Math.round(Number(a.qty))}` : ""}`, ctx),
+  get_transport_status: (a, ctx) => viaCommand(`TRACK ${String(a.code ?? "")}`, ctx),
 
   async match_item(a, ctx) {
     const s = await snapshot(ctx);
@@ -359,11 +395,26 @@ const handlers: Record<string, Handler> = {
   },
 };
 
+/**
+ * Read-only market/transport lookups reuse the WhatsApp command layer, run as an
+ * unlinked sender so they can never write or reveal the pickup OTP.
+ */
+async function viaCommand(text: string, ctx: ToolContext) {
+  const cmd = parseCommand(text.toUpperCase());
+  if (!cmd || !["ROUTE", "VAN", "TRACK"].includes(cmd.verb)) return { error: "Give the 4-character code of the deal or listing (from find_market_deals)." };
+  const shop = (await snapshot(ctx)).shop;
+  const r = await runCommand(ctx.store, shop, cmd, { verifiedOwner: false, now: ctx.now });
+  return { summary: r.text, actions: r.list?.rows ?? r.buttons ?? [] };
+}
+
 export async function runTool(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<unknown> {
   const h = handlers[name];
   if (!h) return { error: `Unknown tool ${name}` };
   try {
-    return await h(args ?? {}, ctx);
+    const out = await h(args ?? {}, ctx);
+    const actions = (out as { actions?: unknown } | null)?.actions;
+    if (Array.isArray(actions) && actions.length) ctx.actions = actions as WaRow[];
+    return out;
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }

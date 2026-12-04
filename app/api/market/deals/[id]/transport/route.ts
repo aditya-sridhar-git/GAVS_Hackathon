@@ -1,6 +1,8 @@
+import { after } from "next/server";
 import { z } from "zod";
 import { getStore } from "@/lib/db";
 import { errorResponse } from "@/lib/http";
+import { notifyTransport } from "@/lib/market-notify";
 import { shopOr401 } from "@/lib/session";
 import { bookTransport, cancelTransport, transportFor } from "@/lib/transport";
 
@@ -29,7 +31,13 @@ export async function POST(req: Request, { params }: Ctx) {
   const s = await shopOr401();
   if ("error" in s) return s.error;
   try {
-    const booking = await bookTransport(getStore(), s.shop.id, (await params).id, Book.parse(await req.json()));
+    const store = getStore();
+    const id = (await params).id;
+    const booking = await bookTransport(store, s.shop.id, id, Book.parse(await req.json()));
+    after(async () => {
+      const deal = await store.getDeal(id);
+      if (deal) await notifyTransport(store, deal, booking, "booked");
+    });
     return Response.json({ booking });
   } catch (e) {
     return errorResponse(e);
@@ -41,7 +49,14 @@ export async function DELETE(_req: Request, { params }: Ctx) {
   const s = await shopOr401();
   if ("error" in s) return s.error;
   try {
-    return Response.json({ booking: await cancelTransport(getStore(), s.shop.id, (await params).id) });
+    const store = getStore();
+    const id = (await params).id;
+    const booking = await cancelTransport(store, s.shop.id, id);
+    after(async () => {
+      const deal = await store.getDeal(id);
+      if (deal) await notifyTransport(store, deal, booking, "cancelled");
+    });
+    return Response.json({ booking });
   } catch (e) {
     return errorResponse(e);
   }

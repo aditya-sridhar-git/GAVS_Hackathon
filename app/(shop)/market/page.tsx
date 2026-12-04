@@ -9,6 +9,7 @@ import { loadMarket } from "@/lib/marketplace";
 import { requireShop } from "@/lib/session";
 import type { ListingReason, MarketDeal } from "@/lib/types";
 import { inr } from "@/lib/util";
+import { shortCode } from "@/lib/wa-reply";
 
 const km = (d: number | null) => (d === null ? "same area" : d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1)} km`);
 const reasonLabel: Record<ListingReason, string> = { near_expiry: "near expiry", slow: "slow mover", dead: "not selling", manual: "listed" };
@@ -91,7 +92,10 @@ export default async function MarketPage() {
               <li key={r.listing.id} className="space-y-2.5 rounded-2xl bg-surface-2 p-3">
                 <div className="flex items-start gap-3">
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium">{r.listing.name}</div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-medium">{r.listing.name}</span>
+                      <Code id={r.listing.id} />
+                    </div>
                     <div className="truncate text-xs text-ink-3">
                       {r.seller_name} · {km(r.distance_km)}
                       {expiryText(r.days_to_expiry) && ` · ${expiryText(r.days_to_expiry)}`}
@@ -177,7 +181,10 @@ export default async function MarketPage() {
             {myActive.map((l) => (
               <li key={l.id} className="flex items-center gap-3 rounded-xl px-1 py-2">
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium">{l.name}</div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-medium">{l.name}</span>
+                    <Code id={l.id} />
+                  </div>
                   <div className="tabular text-xs text-ink-3">
                     {l.qty_available} left · {inr(l.unit_price, { decimals: 2 })} each
                     {l.expiry_date && ` · exp. ${l.expiry_date}`}
@@ -204,7 +211,10 @@ export default async function MarketPage() {
                 <li key={l.id} className="space-y-2.5 rounded-2xl bg-surface-2 p-3">
                   <div className="flex items-start gap-3">
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium">{l.name}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-sm font-medium">{l.name}</span>
+                        <Code id={l.id} />
+                      </div>
                       <div className="truncate text-xs text-ink-3">
                         {l.seller_name} · {km(l.distance_km)} · {l.qty_available} available
                         {l.expiry_date && ` · exp. ${l.expiry_date}`}
@@ -235,8 +245,11 @@ export default async function MarketPage() {
               return (
                 <li key={d.id} className="flex items-center justify-between gap-3 rounded-xl px-1 py-2">
                   <div className="min-w-0">
-                    <div className="truncate text-sm">
-                      {bought ? "Bought" : "Sold"} {d.qty} × {d.name}
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-sm">
+                        {bought ? "Bought" : "Sold"} {d.qty} × {d.name}
+                      </span>
+                      <Code id={d.id} />
                     </div>
                     <div className="truncate text-xs text-ink-3">
                       {bought ? "from" : "to"} {name(bought ? d.seller_shop_id : d.buyer_shop_id)}
@@ -266,8 +279,11 @@ function DealLine({ deal, who }: { deal: MarketDeal; who: string }) {
   return (
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <div className="truncate text-sm font-medium">
-          {deal.qty} × {deal.name}
+        <div className="flex items-center gap-1.5">
+          <span className="truncate text-sm font-medium">
+            {deal.qty} × {deal.name}
+          </span>
+          <Code id={deal.id} />
         </div>
         <div className="truncate text-xs text-ink-3">
           {who} · {inr(deal.unit_price, { decimals: 2 })} each
@@ -275,5 +291,14 @@ function DealLine({ deal, who }: { deal: MarketDeal; who: string }) {
       </div>
       <div className="tabular shrink-0 font-semibold">{inr(deal.total)}</div>
     </div>
+  );
+}
+
+/** The same short code the WhatsApp bot uses, so the app and the chat name the same deal. */
+function Code({ id }: { id: string }) {
+  return (
+    <span className="tabular shrink-0 rounded-md bg-surface-3 px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-ink-3" title="Code used on WhatsApp">
+      {shortCode(id)}
+    </span>
   );
 }

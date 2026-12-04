@@ -1,5 +1,6 @@
 import "server-only";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { WA_LIMITS, clip, hasOptions, normalizeReply, replyText, type WaReply } from "./wa-reply";
 
 // Minimal Twilio WhatsApp client over REST, so there's no SDK dependency.
 // Works with the free Twilio WhatsApp Sandbox (no Meta approval needed for a demo).
@@ -46,16 +47,102 @@ export function chunk(text: string, max = 1500): string[] {
   return out.length ? out : [""];
 }
 
-export async function sendWhatsApp(to: string, body: string): Promise<void> {
+export async function sendWhatsApp(to: string, body: string, fetchImpl: typeof fetch = fetch): Promise<void> {
   if (!twilioConfigured()) throw new Error("Twilio is not configured");
   const sid = process.env.TWILIO_ACCOUNT_SID!;
   for (const part of chunk(body)) {
-    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+    const res = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
       method: "POST",
       headers: { Authorization: authHeader(), "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ From: toWhatsApp(process.env.TWILIO_WHATSAPP_FROM!), To: toWhatsApp(to), Body: part }),
     });
     if (!res.ok) throw new Error(`Twilio send failed: ${res.status} ${await res.text()}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Buttons and pick-lists (Twilio Content API: twilio/quick-reply, twilio/list-picker).
+// Inside the 24-hour window after the owner's last message these need no Meta
+// approval. Anything that fails falls back to plain text with typed commands.
+// ---------------------------------------------------------------------------
+
+const SESSION_MS = 23 * 60 * 60 * 1000; // a little under WhatsApp's 24h, to be safe
+const lastInbound = new Map<string, number>();
+
+/** Call on every inbound message: it opens the window for buttons in alerts. */
+export function markInbound(phone: string, now = Date.now()): void {
+  if (lastInbound.size > 5000) lastInbound.clear();
+  lastInbound.set(phone, now);
+}
+
+/** Whether this number messaged us recently enough for buttons (best effort, per server instance). */
+export function inSession(phone: string, now = Date.now()): boolean {
+  const t = lastInbound.get(phone);
+  return t !== undefined && now - t < SESSION_MS;
+}
+
+const contentCache = new Map<string, string>();
+
+/** Creates (once per distinct payload) the Content template for an interactive reply. */
+async function contentSidFor(r: WaReply, fetchImpl: typeof fetch): Promise<string> {
+  const body = clip(r.text, WA_LIMITS.body);
+  const types: Record<string, unknown> = { "twilio/text": { body: clip(replyText(r), 1600) } };
+  if (r.list?.rows.length) {
+    types["twilio/list-picker"] = { body, button: r.list.button, items: r.list.rows.map((x) => ({ id: x.id, item: x.title, ...(x.description ? { description: x.description } : {}) })) };
+  } else {
+    types["twilio/quick-reply"] = { body, actions: (r.buttons ?? []).map((x) => ({ id: x.id, title: x.title })) };
+  }
+  const key = createHash("sha1").update(JSON.stringify(types)).digest("hex");
+  const hit = contentCache.get(key);
+  if (hit) return hit;
+  const res = await fetchImpl("https://content.twilio.com/v1/Content", {
+    method: "POST",
+    headers: { Authorization: authHeader(), "Content-Type": "application/json" },
+    body: JSON.stringify({ friendly_name: `ds_${key.slice(0, 24)}`, language: "en", types }),
+  });
+  if (!res.ok) throw new Error(`Twilio content create failed: ${res.status} ${await res.text()}`);
+  const sid = ((await res.json()) as { sid?: string }).sid;
+  if (!sid) throw new Error("Twilio content create returned no sid");
+  if (contentCache.size > 500) contentCache.clear();
+  contentCache.set(key, sid);
+  return sid;
+}
+
+/**
+ * WHATSAPP_BUTTONS=false sends every reply as text with typed commands. For
+ * senders where buttons are accepted by Twilio but never delivered (that failure
+ * is asynchronous, so the text fallback below can't catch it).
+ */
+export function buttonsEnabled(): boolean {
+  return process.env.WHATSAPP_BUTTONS?.trim().toLowerCase() !== "false";
+}
+
+/**
+ * Sends a reply with buttons or a pick-list when it can, otherwise as text with
+ * the options written out as commands. `interactive: false` forces text (used
+ * for alerts outside the 24-hour window).
+ */
+export async function sendReply(to: string, reply: WaReply, opts: { interactive?: boolean; fetchImpl?: typeof fetch } = {}): Promise<void> {
+  const r = normalizeReply(reply);
+  const f = opts.fetchImpl ?? fetch;
+  if (!hasOptions(r) || opts.interactive === false || !buttonsEnabled()) return sendWhatsApp(to, replyText(r), f);
+  try {
+    // A long text goes first on its own; the interactive message keeps a short body.
+    let shown = r;
+    if (r.text.length > WA_LIMITS.body) {
+      await sendWhatsApp(to, r.text, f);
+      shown = { ...r, text: "👇" };
+    }
+    const sid = await contentSidFor(shown, f);
+    const res = await f(`https://api.twilio.com/2010-04-01/Accounts/${process.env.TWILIO_ACCOUNT_SID}/Messages.json`, {
+      method: "POST",
+      headers: { Authorization: authHeader(), "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ From: toWhatsApp(process.env.TWILIO_WHATSAPP_FROM!), To: toWhatsApp(to), ContentSid: sid }),
+    });
+    if (!res.ok) throw new Error(`Twilio send failed: ${res.status} ${await res.text()}`);
+  } catch (e) {
+    console.warn("interactive reply failed, sending text", e);
+    await sendWhatsApp(to, replyText(r), f);
   }
 }
 

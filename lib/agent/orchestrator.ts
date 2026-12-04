@@ -6,6 +6,8 @@ import { composeBrief } from "../brief";
 import { buildSnapshot } from "../snapshot";
 import type { AgentRun, AgentStep, Shop } from "../types";
 import { istDate, truncate, uid } from "../util";
+import { menuButtons } from "../wa-commands";
+import type { WaRow } from "../wa-reply";
 import { TOOL_DECLARATIONS, runTool, type ToolContext } from "./tools";
 
 const MAX_STEPS = 6;
@@ -25,7 +27,8 @@ Hard rules:
 - When the owner reports stock ("Maggi khatam", "Parle-G 20 bacha", "5 bread phenk diya"), record it with record_stock_update. If an item name is unclear, ask, offering the suggestions the tool returns.
 - When they mention khata/udhaar/credit, use record_credit.
 - Before suggesting a big festival purchase, check expiry risks so you don't add to dead stock.
-- Neighbour market: for dead or near-expiry stock, suggest listing it (suggest_market_listings); before a reorder, check whether a nearby shop is selling it cheaper (find_market_deals). You can't list, buy, accept or decline on the market: the owner does that in the Market screen.
+- Neighbour market: for dead or near-expiry stock, suggest listing it (suggest_market_listings); before a reorder, check whether a nearby shop is selling it cheaper (find_market_deals). For a deal's route or a goods vehicle, use get_directions, quote_transport and get_transport_status with the deal or listing code.
+- You can't list, buy, accept, decline or book a vehicle. The owner does that by tapping the buttons shown under your reply (or in the app's Market screen). Say "tap below" rather than spelling out codes or commands.
 
 Style:
 - Reply in the owner's language and script: Hindi, Hinglish, Kannada, Tamil or English, matching how they wrote. Default: ${shop.language === "hi" ? "Hinglish" : "simple English"}.
@@ -57,6 +60,8 @@ export interface AgentOutput {
   steps: AgentStep[];
   orderIds: string[];
   usedModel: boolean;
+  /** Buttons for the owner from the tools used (WhatsApp shows them under the reply). */
+  actions: WaRow[];
 }
 
 export async function runAgent(input: AgentInput): Promise<AgentOutput> {
@@ -71,7 +76,7 @@ export async function runAgent(input: AgentInput): Promise<AgentOutput> {
     const text =
       "(Demo mode: set GEMINI_API_KEY to talk to the agent. Here is today's brief.)\n\n" +
       (snap ? composeBrief(snap, input.channel === "whatsapp" ? "whatsapp" : "web") : "");
-    return { text, steps, orderIds: [], usedModel: false };
+    return { text, steps, orderIds: [], usedModel: false, actions: menuButtons({ hi: shop.language === "hi" }) };
   }
 
   const contents: Content[] = [];
@@ -140,5 +145,5 @@ export async function runAgent(input: AgentInput): Promise<AgentOutput> {
     created_at: now.toISOString(),
   });
 
-  return { text, steps, orderIds: ctx.createdOrderIds, usedModel: true };
+  return { text, steps, orderIds: ctx.createdOrderIds, usedModel: true, actions: ctx.actions ?? [] };
 }

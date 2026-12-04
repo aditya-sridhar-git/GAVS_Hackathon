@@ -5,10 +5,13 @@ import { readDocument, reviewLines } from "./ai/read-document";
 import type { Store } from "./db/store";
 import { GuardrailError } from "./guardrails";
 import { commitBill, recordCredit, recordStockEvents } from "./ingest";
+import { notifyDeal, notifyTransport } from "./market-notify";
 import { decideOrder } from "./orders";
 import { buildSnapshot } from "./snapshot";
 import type { Shop } from "./types";
 import { inr, istDate } from "./util";
+import { parseCommand, runCommand } from "./wa-commands";
+import type { WaReply } from "./wa-reply";
 
 const YES = /^\s*(yes|y|haan|haa|ha|han|ok|okay|approve|approved|हाँ|हां|ಹೌದು|ஆம்)\b/i;
 const NO = /^\s*(no|n|nahi|nahin|nako|cancel|reject|नहीं|ಬೇಡ|வேண்டாம்)\b/i;
@@ -20,18 +23,34 @@ export interface Inbound {
   verifiedOwner: boolean;
 }
 
-/** Handles one WhatsApp message and returns the reply text. */
-export async function handleInbound(store: Store, shop: Shop, msg: Inbound): Promise<string> {
+/** Handles one WhatsApp message (typed, or a button/list tap) and returns the reply. */
+export async function handleInbound(store: Store, shop: Shop, msg: Inbound): Promise<WaReply> {
   const hi = shop.language === "hi";
+
+  // 0) Market, directions and vehicle commands. Every button we send carries one
+  // of these, so taps land here. Deterministic, like approvals. This runs before
+  // YES/NO because "CANCEL 7631" must not reject drafts (a bare "cancel" still does).
+  const cmd = msg.media.length ? null : parseCommand(msg.text);
+  if (cmd) {
+    return runCommand(store, shop, cmd, {
+      verifiedOwner: msg.verifiedOwner,
+      notify: {
+        deal: (d, e) => notifyDeal(store, d, e),
+        transport: (d, b, e) => notifyTransport(store, d, b, e),
+      },
+    });
+  }
 
   // 1) Approve / reject drafts. Deterministic: the LLM is never involved in approvals.
   if (!msg.media.length && (YES.test(msg.text) || NO.test(msg.text))) {
     const snap = await buildSnapshot(store, shop.id);
     if (snap?.pending.length) {
       if (!msg.verifiedOwner) {
-        return hi
-          ? "Order approve karne ke liye Settings mein apna WhatsApp number jodein."
-          : "To approve orders from WhatsApp, add this number as the owner's number in Settings.";
+        return {
+          text: hi
+            ? "Order approve karne ke liye Settings mein apna WhatsApp number jodein."
+            : "To approve orders from WhatsApp, add this number as the owner's number in Settings.",
+        };
       }
       const decision = YES.test(msg.text) ? "approve" : "reject";
       const done: string[] = [];
@@ -48,7 +67,7 @@ export async function handleInbound(store: Store, shop: Shop, msg: Inbound): Pro
         decision === "approve"
           ? hi ? "✅ Approve ho gaya. Salesman ko yeh order dein:" : "✅ Approved. Give these to the salesman:"
           : hi ? "❌ Draft cancel kar diya." : "❌ Drafts dropped.";
-      return [head, ...done.map((d) => `• ${d}`), ...(failed.length ? ["", ...failed] : [])].join("\n");
+      return { text: [head, ...done.map((d) => `• ${d}`), ...(failed.length ? ["", ...failed] : [])].join("\n") };
     }
   }
 
@@ -57,13 +76,16 @@ export async function handleInbound(store: Store, shop: Shop, msg: Inbound): Pro
   if (images.length && geminiConfigured()) {
     const replies: string[] = [];
     for (const img of images.slice(0, 3)) replies.push(await ingestPhoto(store, shop, img, msg.text));
-    return replies.join("\n\n");
+    return { text: replies.join("\n\n") };
   }
 
   // 3) Everything else (text, voice notes) goes to the agent.
   const audio = msg.media.filter((m) => m.mimeType.startsWith("audio/"));
   const out = await runAgent({ store, shopId: shop.id, channel: "whatsapp", message: msg.text, media: audio });
-  return out.text;
+  // The AI never acts on the market itself; what it found comes back as buttons for the owner to tap.
+  const actions = out.actions ?? [];
+  if (actions.length > 3) return { text: out.text, list: { button: hi ? "Chunein" : "Choose", rows: actions.slice(0, 10) } };
+  return actions.length ? { text: out.text, buttons: actions } : { text: out.text };
 }
 
 async function ingestPhoto(store: Store, shop: Shop, img: { base64: string; mimeType: string }, caption: string): Promise<string> {

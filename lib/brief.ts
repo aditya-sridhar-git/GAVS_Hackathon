@@ -1,5 +1,6 @@
 import type { ShopSnapshot } from "./snapshot";
 import { inr } from "./util";
+import type { WaButton } from "./wa-reply";
 
 /**
  * Items whose stock estimate we trust least but which matter most. The brief
@@ -64,8 +65,8 @@ export function composeBrief(snap: ShopSnapshot, format: "whatsapp" | "web" = "w
 
   if (market && (market.requests > 0 || market.deals > 0)) {
     lines.push("");
-    if (market.requests > 0) lines.push(hi ? `🤝 ${market.requests} dukaan aapka stock khareedna chahti hain. Market mein dekhein.` : `🤝 ${market.requests} request${market.requests > 1 ? "s" : ""} from nearby shops for your stock. Check Market.`);
-    if (market.deals > 0) lines.push(hi ? `🤝 Paas ki dukaanon mein ${market.deals} sasta deal, ${inr(market.saving)} bachat.` : `🤝 ${market.deals} deal${market.deals > 1 ? "s" : ""} from nearby shops, save ${inr(market.saving)}.`);
+    if (market.requests > 0) lines.push(hi ? `🤝 ${market.requests} dukaan aapka stock khareedna chahti hain. Dekhne ke liye *MYDEALS* likhein.` : `🤝 ${market.requests} request${market.requests > 1 ? "s" : ""} from nearby shops for your stock. Reply *MYDEALS* to answer.`);
+    if (market.deals > 0) lines.push(hi ? `🤝 Paas ki dukaanon mein ${market.deals} sasta deal, ${inr(market.saving)} bachat. *DEALS* likhein.` : `🤝 ${market.deals} deal${market.deals > 1 ? "s" : ""} from nearby shops, save ${inr(market.saving)}. Reply *DEALS* to see them.`);
   }
 
   const asks = stockCheckAsks(snap);
@@ -74,6 +75,14 @@ export function composeBrief(snap: ShopSnapshot, format: "whatsapp" | "web" = "w
     lines.push(hi ? `🔢 Inka stock gin ke batayein: ${asks.join(", ")}` : `🔢 Quick count please: ${asks.join(", ")}`);
   }
   return lines.join("\n").replace(/\*\*/g, "*");
+}
+
+/** Buttons under the WhatsApp brief: approve drafts first, otherwise the market. Ids are the same commands the text mentions. */
+export function briefButtons(snap: ShopSnapshot, market?: BriefMarket | null): WaButton[] {
+  const hi = snap.shop.language === "hi";
+  if (snap.pending.length) return [{ id: "YES", title: hi ? "Haan, approve" : "Approve" }, { id: "NO", title: hi ? "Nahi, cancel" : "Drop drafts" }, { id: "DEALS", title: "Market" }];
+  if (market?.requests) return [{ id: "MYDEALS", title: hi ? "Requests dekhein" : "See requests" }, { id: "DEALS", title: "Market" }];
+  return [{ id: "DEALS", title: "Market" }, { id: "SELLMENU", title: hi ? "Maal bechein" : "Sell stock" }];
 }
 
 export function briefMarket(m: { recommendations: { saving: number }[]; incoming: unknown[] } | null): BriefMarket | null {

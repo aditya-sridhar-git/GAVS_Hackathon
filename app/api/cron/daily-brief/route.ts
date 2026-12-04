@@ -1,11 +1,11 @@
-import { briefMarket, composeBrief } from "@/lib/brief";
+import { briefButtons, briefMarket, composeBrief } from "@/lib/brief";
 import { loadMarket } from "@/lib/marketplace";
 import { ensureSeeded, getStore } from "@/lib/db";
 import { errorResponse, hasSecret } from "@/lib/http";
 import { createDraftOrders } from "@/lib/orders";
 import { buildSnapshot } from "@/lib/snapshot";
 import { uid } from "@/lib/util";
-import { sendWhatsApp, twilioConfigured } from "@/lib/whatsapp";
+import { inSession, sendReply, twilioConfigured } from "@/lib/whatsapp";
 
 export const maxDuration = 60;
 
@@ -37,7 +37,8 @@ export async function GET(req: Request) {
       let sent = false;
       if (shop.owner_phone && twilioConfigured()) {
         try {
-          await sendWhatsApp(shop.owner_phone, brief);
+          // Business-initiated: buttons only if the owner wrote in the last 24h, else the typed commands in the text.
+          await sendReply(shop.owner_phone, { text: brief, buttons: briefButtons(snap, briefMarket(market)) }, { interactive: inSession(shop.owner_phone) });
           sent = true;
         } catch (e) {
           console.error(`brief to ${shop.id} failed`, e);
