@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, BookOpen, Camera, CheckCircle2, FileText, LayoutGrid, Loader2, RotateCcw, Sparkles } from "lucide-react";
+import { AlertTriangle, BookOpen, Camera, CheckCircle2, FileText, LayoutGrid, Loader2, PackagePlus, RotateCcw, ShoppingBag, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { cn, inr } from "@/lib/util";
@@ -67,6 +67,8 @@ export function ScanFlow({ aiEnabled }: { aiEnabled: boolean }) {
   const [dist, setDist] = useState("");
   const [date, setDate] = useState("");
   const [saved, setSaved] = useState<string | null>(null);
+  // Is this bill stock coming in (supplier bill) or stock going out (sold to customers)?
+  const [direction, setDirection] = useState<"restock" | "sale">("restock");
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function scan(file: File | null, sample = false) {
@@ -83,6 +85,7 @@ export function ScanFlow({ aiEnabled }: { aiEnabled: boolean }) {
       if (!res.ok) throw new Error(data.error ?? "Couldn't read the photo");
       const r = data as ScanResult;
       setResult(r);
+      setDirection("restock");
       setDist(r.distributor_name);
       setDate(r.bill_date);
       setLines(r.lines.map((l) => ({ ...l, include: l.qty > 0, mode: l.sku_id ? "match" : "new", new_name: l.raw_name })));
@@ -106,6 +109,10 @@ export function ScanFlow({ aiEnabled }: { aiEnabled: boolean }) {
         const counts = result.shelf_counts.filter((c) => c.sku_id).map((c) => ({ sku_id: c.sku_id!, raw_name: c.raw_name, qty: c.qty }));
         const r = await api<{ result: { recorded: number } }>("/api/scan/commit", { body: { kind: "shelf", counts } });
         setSaved(`${r.result.recorded} shelf counts saved.`);
+      } else if (direction === "sale") {
+        const payload = lines.filter((l) => l.include && l.mode === "match" && l.sku_id).map((l) => ({ sku_id: l.sku_id!, raw_name: l.raw_name, qty: l.qty }));
+        const r = await api<{ result: { recorded: number; units: number } }>("/api/scan/commit", { body: { kind: "sale", sale_date: date, lines: payload } });
+        setSaved(`Sale recorded: ${r.result.units} pcs across ${r.result.recorded} item${r.result.recorded === 1 ? "" : "s"} taken off stock.`);
       } else {
         const payload = lines
           .filter((l) => l.include)
@@ -247,6 +254,9 @@ export function ScanFlow({ aiEnabled }: { aiEnabled: boolean }) {
   const included = lines.filter((l) => l.include);
   const total = Math.round(included.reduce((s, l) => s + l.qty * (l.unit_cost ?? 0), 0));
   const unsure = lines.filter((l) => !l.confident).length;
+  const isSale = direction === "sale";
+  // You can only sell items you already stock, so a sale can't create new items.
+  const saleBlocked = isSale && included.some((l) => l.mode === "new");
 
   return (
     <div className="space-y-4">
@@ -259,13 +269,38 @@ export function ScanFlow({ aiEnabled }: { aiEnabled: boolean }) {
         </p>
       </div>
 
-      <Card className="grid grid-cols-[1fr_auto] gap-3">
+      <div className="grid grid-cols-2 gap-1 rounded-2xl bg-surface p-1" role="radiogroup" aria-label="What is this bill for?">
+        {(
+          [
+            { id: "restock", label: "Restock", sub: "Stock came in", icon: PackagePlus },
+            { id: "sale", label: "Sale", sub: "Sold to customers", icon: ShoppingBag },
+          ] as const
+        ).map((d) => (
+          <button
+            key={d.id}
+            role="radio"
+            aria-checked={direction === d.id}
+            onClick={() => setDirection(d.id)}
+            className={cn("flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-medium transition", direction === d.id ? "bg-surface-3 text-ink" : "text-ink-3 hover:text-ink-2")}
+          >
+            <d.icon className={cn("h-4 w-4", direction === d.id && "text-brand")} />
+            <span className="text-left leading-tight">
+              {d.label}
+              <span className="block text-[11px] font-normal text-ink-3">{d.sub}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+
+      <Card className={cn("grid gap-3", isSale ? "grid-cols-1" : "grid-cols-[1fr_auto]")}>
+        {!isSale && (
+          <label className="text-xs text-ink-3">
+            Supplier
+            <input value={dist} onChange={(e) => setDist(e.target.value)} className="mt-1 w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-ink outline-none" />
+          </label>
+        )}
         <label className="text-xs text-ink-3">
-          Supplier
-          <input value={dist} onChange={(e) => setDist(e.target.value)} className="mt-1 w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-ink outline-none" />
-        </label>
-        <label className="text-xs text-ink-3">
-          Bill date
+          {isSale ? "Sale date" : "Bill date"}
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="mt-1 w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-ink outline-none" />
         </label>
       </Card>
@@ -300,7 +335,7 @@ export function ScanFlow({ aiEnabled }: { aiEnabled: boolean }) {
                       ))}
                     </optgroup>
                   )}
-                  <option value="__new">➕ New item (not in list)</option>
+                  {(!isSale || l.mode === "new") && <option value="__new">➕ New item (not in list)</option>}
                   <optgroup label="All items">
                     {result.catalog.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -309,22 +344,27 @@ export function ScanFlow({ aiEnabled }: { aiEnabled: boolean }) {
                     ))}
                   </optgroup>
                 </select>
-                {l.mode === "new" && (
+                {l.mode === "new" && isSale && l.include && (
+                  <p className="mt-2 text-xs text-critical">Pick an item you stock, or untick this line. A sale can&apos;t add new items.</p>
+                )}
+                {l.mode === "new" && !isSale && (
                   <input value={l.new_name} onChange={(e) => update(i, { new_name: e.target.value })} placeholder="Item name" className="mt-2 w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-sm outline-none" />
                 )}
-                <div className="mt-2 grid grid-cols-[3.75rem_4.25rem_minmax(0,1fr)] gap-2 text-xs text-ink-3 [&_input]:min-w-0 [&_label]:min-w-0">
+                <div className={cn("mt-2 grid gap-2 text-xs text-ink-3 [&_input]:min-w-0 [&_label]:min-w-0", isSale ? "grid-cols-[3.75rem_4.25rem]" : "grid-cols-[3.75rem_4.25rem_minmax(0,1fr)]")}>
                   <label>
                     Qty (pcs)
                     <input inputMode="numeric" value={l.qty} onChange={(e) => update(i, { qty: Number(e.target.value.replace(/\D/g, "")) || 0 })} className="tabular mt-0.5 w-full rounded-lg border border-line bg-surface-2 px-2 py-1.5 text-ink outline-none" />
                   </label>
                   <label>
-                    Cost/pc ₹
+                    {isSale ? "Price/pc ₹" : "Cost/pc ₹"}
                     <input inputMode="decimal" value={l.unit_cost ?? ""} onChange={(e) => update(i, { unit_cost: e.target.value === "" ? null : Number(e.target.value) || 0 })} className="tabular mt-0.5 w-full rounded-lg border border-line bg-surface-2 px-2 py-1.5 text-ink outline-none" />
                   </label>
-                  <label>
-                    Expiry
-                    <input type="date" value={l.expiry_date ?? ""} onChange={(e) => update(i, { expiry_date: e.target.value || null })} className="mt-0.5 w-full rounded-lg border border-line bg-surface-2 px-1 py-1.5 text-ink outline-none" />
-                  </label>
+                  {!isSale && (
+                    <label>
+                      Expiry
+                      <input type="date" value={l.expiry_date ?? ""} onChange={(e) => update(i, { expiry_date: e.target.value || null })} className="mt-0.5 w-full rounded-lg border border-line bg-surface-2 px-1 py-1.5 text-ink outline-none" />
+                    </label>
+                  )}
                 </div>
                 {l.warning && (
                   <p className="mt-2 flex items-start gap-1.5 rounded-lg bg-warning-soft px-2 py-1.5 text-xs text-ink">
@@ -337,7 +377,7 @@ export function ScanFlow({ aiEnabled }: { aiEnabled: boolean }) {
         ))}
       </ul>
 
-      <div className="sticky bottom-24 rounded-[26px] border border-white bg-surface/95 p-3 shadow-[0_18px_40px_-16px_rgba(14,47,63,0.35)] backdrop-blur-xl">
+      <div className="sticky bottom-24 rounded-[24px] dock p-3">
         <div className="mb-2 flex justify-between text-sm">
           <span className="text-ink-2">{included.length} items</span>
           <span className="tabular font-semibold">
@@ -346,8 +386,8 @@ export function ScanFlow({ aiEnabled }: { aiEnabled: boolean }) {
           </span>
         </div>
         <div className="flex gap-2">
-          <button className={btn.primary + " flex-1"} disabled={busy || included.some((l) => l.mode === "match" && !l.sku_id)} onClick={commit}>
-            {busy && <Loader2 className="h-4 w-4 animate-spin" />} Save to stock
+          <button className={btn.primary + " flex-1"} disabled={busy || saleBlocked || included.length === 0 || included.some((l) => l.mode === "match" && !l.sku_id)} onClick={commit}>
+            {busy && <Loader2 className="h-4 w-4 animate-spin" />} {isSale ? "Remove from stock" : "Add to stock"}
           </button>
           <button className={btn.secondary} onClick={() => setResult(null)}>
             <RotateCcw className="h-4 w-4" />

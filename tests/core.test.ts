@@ -180,3 +180,35 @@ describe("seeded demo end to end", async () => {
     expect(aggregateDemand(snaps.slice(0, 2))).toBeNull();
   });
 });
+
+describe("scanned sale bills", () => {
+  const sku = skuMap.get("maggi-70g")!;
+  const base = [batch({ qty_in: 100, purchased_at: day(-10) })];
+  const obs = [ev({ type: "level", qty: 50, ts: day(-5) })];
+
+  it("always take the full quantity off stock, even when estimated depletion is bigger", () => {
+    const recent = [...obs, ev({ type: "level", qty: 45, ts: day(-1) })];
+    const before = computeSkuStats(sku, base, recent, NOW);
+    const after = computeSkuStats(sku, base, [...recent, ev({ type: "sale", qty: 20, source: "scan", ts: day(-0.5) })], NOW);
+    expect(before.stock).toBeGreaterThan(25);
+    expect(after.stock).toBeCloseTo(before.stock - 20, 1);
+  });
+
+  it("don't drag the sell rate down", () => {
+    const sales = Array.from({ length: 6 }, (_, i) => ev({ type: "sale", qty: 1, source: "scan", ts: day(-1 - i) }));
+    const before = computeSkuStats(sku, base, obs, NOW);
+    const after = computeSkuStats(sku, base, [...obs, ...sales], NOW);
+    expect(after.velocity).toBeCloseTo(before.velocity, 3);
+  });
+});
+
+describe("recordStockEvents with a stale sku_id", () => {
+  it("doesn't fuzzy-match the raw name onto another item", async () => {
+    const { recordStockEvents } = await import("@/lib/ingest");
+    const store = new MemoryStore();
+    const res = await recordStockEvents(store, "s", [{ name: "Maggi masala noodles 70g", sku_id: "sku_deleted", type: "sale", qty: 3 }], "scan", NOW);
+    expect(res[0].matched).toBeNull();
+    const res2 = await recordStockEvents(store, "s", [{ name: "Maggi masala noodles 70g", type: "sale", qty: 3 }], "web", NOW);
+    expect(res2[0].matched?.sku_id).toBe("maggi-70g");
+  });
+});

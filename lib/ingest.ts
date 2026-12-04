@@ -178,7 +178,9 @@ export async function recordStockEvents(
     const qty = it.type === "stockout" ? 0 : Math.max(0, Math.round(Number(it.qty ?? 0)));
     let sku = it.sku_id ? skus.get(it.sku_id) : undefined;
     let res: MatchResult | null = null;
-    if (!sku) {
+    // A caller that names a sku_id already picked the item. If that id is gone, don't guess a
+    // different item from the raw name: report it unmatched instead.
+    if (!sku && !it.sku_id) {
       res = matcher.match(it.name);
       if (res.best && res.confidence !== "low") sku = skus.get(res.best.sku_id);
     }

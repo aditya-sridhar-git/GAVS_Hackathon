@@ -31,7 +31,8 @@ type TimelineItem =
   | { t: number; kind: "in"; qty: number }
   | { t: number; kind: "obs"; qty: number; stockout: boolean }
   | { t: number; kind: "sale"; qty: number }
-  | { t: number; kind: "waste"; qty: number };
+  | { t: number; kind: "waste"; qty: number }
+  | { t: number; kind: "billed"; qty: number };
 
 /** Days between t0 and t1 weighted by the festival multiplier, so a Diwali week counts as "more days" of demand. */
 function effectiveDays(t0: number, t1: number, mult: (t: number) => number): number {
@@ -73,6 +74,10 @@ export function computeSkuStats(
     const t = Date.parse(e.ts);
     if (e.type === "level") tl.push({ t, kind: "obs", qty: e.qty, stockout: false });
     else if (e.type === "stockout") tl.push({ t, kind: "obs", qty: 0, stockout: true });
+    // A scanned customer bill is a known outflow (often a bulk or credit order). It always comes
+    // off the shelf in full on top of the estimated walk-in depletion. Between two counts it is
+    // ordinary demand, so it stays in the measured consumption.
+    else if (e.type === "sale" && e.source === "scan") tl.push({ t, kind: "billed", qty: e.qty });
     else if (e.type === "sale") tl.push({ t, kind: "sale", qty: e.qty });
     // Units sold to a neighbour leave the shelf like waste: they don't count as customer demand.
     else if (e.type === "writeoff" || e.type === "transfer_out") tl.push({ t, kind: "waste", qty: e.qty });
@@ -84,6 +89,7 @@ export function computeSkuStats(
   let added = 0;
   let sold = 0;
   let wasted = 0;
+  let billed = 0;
   for (const it of tl) {
     if (it.kind === "in") {
       if (!lastObs) lastObs = { t: it.t, qty: 0 };
@@ -94,6 +100,8 @@ export function computeSkuStats(
       sold += it.qty;
     } else if (it.kind === "waste") {
       wasted += it.qty; // thrown away, not demand
+    } else if (it.kind === "billed") {
+      billed += it.qty;
     } else {
       if (lastObs) {
         const days = (it.t - lastObs.t) / DAY_MS;
@@ -108,12 +116,14 @@ export function computeSkuStats(
       added = 0;
       sold = 0;
       wasted = 0;
+      billed = 0;
     }
   }
 
   // Sale logs in the last 28 days give a direct rate too.
   const saleSince = nowT - 28 * DAY_MS;
-  const recentSales = events.filter((e) => e.type === "sale" && Date.parse(e.ts) >= saleSince);
+  // Scanned bills are partial (see above), so they'd drag this rate down. Only owner sale logs count.
+  const recentSales = events.filter((e) => e.type === "sale" && e.source !== "scan" && Date.parse(e.ts) >= saleSince);
   if (recentSales.length >= 5) {
     const first = Math.min(...recentSales.map((e) => Date.parse(e.ts)));
     const span = effectiveDays(Math.min(first, nowT - 7 * DAY_MS), nowT, mult);
@@ -155,7 +165,7 @@ export function computeSkuStats(
   let stock = 0;
   if (lastObs) {
     const depletion = velocity * effectiveDays(lastObs.t, nowT, mult);
-    stock = Math.max(0, lastObs.qty + added - wasted - Math.max(depletion, sold));
+    stock = Math.max(0, lastObs.qty + added - wasted - billed - Math.max(depletion, sold));
   }
 
   const lastBatch = batches.reduce<Batch | null>((m, b) => (!m || b.purchased_at > m.purchased_at ? b : m), null);

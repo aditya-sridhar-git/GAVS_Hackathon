@@ -3,6 +3,7 @@ import { getStore } from "@/lib/db";
 import { errorResponse } from "@/lib/http";
 import { commitBill, recordCredit, recordStockEvents } from "@/lib/ingest";
 import { shopOr401 } from "@/lib/session";
+import { istDate } from "@/lib/util";
 
 const CATEGORY = z.enum(["staples", "oil_ghee", "dairy", "bakery", "snacks", "beverages", "instant_food", "spices", "sweets_dryfruits", "pooja", "personal_care", "home_care"]);
 
@@ -27,6 +28,11 @@ const Body = z.discriminatedUnion("kind", [
       .max(200),
   }),
   z.object({
+    kind: z.literal("sale"),
+    sale_date: z.string().max(20).nullable().optional(),
+    lines: z.array(z.object({ sku_id: z.string().max(80), raw_name: z.string().max(120), qty: z.number().min(0).max(10000) })).max(200),
+  }),
+  z.object({
     kind: z.literal("khata"),
     entries: z.array(z.object({ customer: z.string().min(1).max(60), amount: z.number().positive().max(1_000_000), kind: z.enum(["given", "repaid"]), date: z.string().nullable().optional() })).max(200),
   }),
@@ -35,6 +41,16 @@ const Body = z.discriminatedUnion("kind", [
     counts: z.array(z.object({ sku_id: z.string().max(80), raw_name: z.string().max(120), qty: z.number().min(0).max(10000) })).max(200),
   }),
 ]);
+
+/**
+ * When the sale happened. A bill from an earlier day is placed at midday IST on that day, so it
+ * lands before any shelf count done since; today's (or a missing/future) date means right now.
+ */
+function saleTime(date: string | null | undefined, now = new Date()): Date {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= istDate(now)) return now;
+  const t = new Date(`${date}T12:00:00+05:30`);
+  return Number.isNaN(t.getTime()) ? now : t;
+}
 
 export async function POST(req: Request) {
   const s = await shopOr401();
@@ -51,6 +67,18 @@ export async function POST(req: Request) {
         parsed: { lines: body.lines.length },
       });
       return Response.json({ ok: true, result: res });
+    }
+    if (body.kind === "sale") {
+      // Items sold to customers leave the shelf: record them as sale events so stock goes down.
+      const res = await recordStockEvents(
+        store,
+        s.shop.id,
+        body.lines.filter((l) => l.qty > 0).map((l) => ({ name: l.raw_name, sku_id: l.sku_id, type: "sale" as const, qty: l.qty })),
+        "scan",
+        saleTime(body.sale_date),
+      );
+      const matched = res.filter((r) => r.matched);
+      return Response.json({ ok: true, result: { recorded: matched.length, units: matched.reduce((n, r) => n + r.qty, 0) } });
     }
     if (body.kind === "khata") {
       const n = await recordCredit(store, s.shop.id, body.entries, "scan");
