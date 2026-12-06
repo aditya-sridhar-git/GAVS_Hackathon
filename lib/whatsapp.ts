@@ -76,9 +76,35 @@ export function markInbound(phone: string, now = Date.now()): void {
 }
 
 /** Whether this number messaged us recently enough for buttons (best effort, per server instance). */
-export function inSession(phone: string, now = Date.now()): boolean {
-  const t = lastInbound.get(phone);
-  return t !== undefined && now - t < SESSION_MS;
+/**
+ * Inside WhatsApp's 24-hour window? Checks this instance's memory and, when given, the time
+ * stored on the shop (a cron run starts on a fresh instance whose memory is empty).
+ */
+export function inSession(phone: string, now = Date.now(), storedIso?: string | null): boolean {
+  const t = Math.max(lastInbound.get(phone) ?? 0, storedIso ? Date.parse(storedIso) || 0 : 0);
+  return t > 0 && now - t < SESSION_MS;
+}
+
+/** The approved template for messages the app starts outside the window (one variable: the message). */
+export function notifyTemplateSid(): string | null {
+  return process.env.TWILIO_NOTIFY_TEMPLATE_SID?.trim() || null;
+}
+
+/**
+ * Sends the approved template with the message as its one variable. WhatsApp variables can't
+ * hold line breaks or run long, so the text is flattened and trimmed.
+ */
+export async function sendTemplate(to: string, text: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  const sid = notifyTemplateSid();
+  if (!twilioConfigured() || !sid) throw new Error("No WhatsApp template configured");
+  const flat = text.replace(/\s*\n+\s*/g, " · ").replace(/\s{2,}/g, " ").trim();
+  const body = flat.length > 900 ? flat.slice(0, 899) + "…" : flat;
+  const res = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${process.env.TWILIO_ACCOUNT_SID}/Messages.json`, {
+    method: "POST",
+    headers: { Authorization: authHeader(), "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ From: toWhatsApp(process.env.TWILIO_WHATSAPP_FROM!), To: toWhatsApp(to), ContentSid: sid, ContentVariables: JSON.stringify({ "1": body }) }),
+  });
+  if (!res.ok) throw new Error(`Twilio template send failed: ${res.status} ${await res.text()}`);
 }
 
 const contentCache = new Map<string, string>();
@@ -154,6 +180,11 @@ export async function downloadMedia(url: string): Promise<{ base64: string; mime
   if (!/(^|\.)twilio\.com$/.test(u.hostname)) throw new Error("Unexpected media host");
   const res = await fetch(url, { headers: { Authorization: authHeader() }, redirect: "follow" });
   if (!res.ok) throw new Error(`Media download failed: ${res.status}`);
+  // Refuse big files before reading them into memory (Twilio sends Content-Length).
+  if (Number(res.headers.get("content-length") ?? 0) > MAX_MEDIA_BYTES) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error("Media too large");
+  }
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.byteLength > MAX_MEDIA_BYTES) throw new Error("Media too large");
   return { base64: buf.toString("base64"), mimeType: (res.headers.get("content-type") ?? "application/octet-stream").split(";")[0] };

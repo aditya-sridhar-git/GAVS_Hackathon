@@ -34,7 +34,7 @@ const Body = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("khata"),
-    entries: z.array(z.object({ customer: z.string().min(1).max(60), amount: z.number().positive().max(1_000_000), kind: z.enum(["given", "repaid"]), date: z.string().nullable().optional() })).max(200),
+    entries: z.array(z.object({ customer: z.string().trim().min(1).max(60), amount: z.number().positive().max(1_000_000), kind: z.enum(["given", "repaid"]), date: z.string().nullable().optional() })).max(200),
   }),
   z.object({
     kind: z.literal("shelf"),
@@ -81,7 +81,10 @@ export async function POST(req: Request) {
       return Response.json({ ok: true, result: { recorded: matched.length, units: matched.reduce((n, r) => n + r.qty, 0) } });
     }
     if (body.kind === "khata") {
-      const n = await recordCredit(store, s.shop.id, body.entries, "scan");
+      // A misread future date would hide the entry from "outstanding as of today"; use today instead.
+      const today = istDate();
+      const entries = body.entries.map((e) => ({ ...e, date: e.date && e.date > today ? null : e.date }));
+      const n = await recordCredit(store, s.shop.id, entries, "scan");
       return Response.json({ ok: true, result: { recorded: n } });
     }
     const res = await recordStockEvents(

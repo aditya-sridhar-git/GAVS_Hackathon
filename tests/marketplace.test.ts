@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { haversineKm, isNeighbour, nearbySnapshots } from "@/lib/cluster";
 import { MemoryStore } from "@/lib/db/memory";
 import { GuardrailError } from "@/lib/guardrails";
-import { decideDeal, loadMarket, publishListing, recommendDeals, requestDeal, seedDemoListings, suggestListings, updateMyListing } from "@/lib/marketplace";
+import { decideDeal, deliveryEstimate, loadMarket, publishListing, recommendDeals, requestDeal, seedDemoListings, suggestListings, updateMyListing } from "@/lib/marketplace";
 import { generateSeed } from "@/lib/seed";
 import { buildSnapshot } from "@/lib/snapshot";
 import type { Listing } from "@/lib/types";
@@ -71,11 +71,18 @@ describe("suggestions and recommendations", () => {
     const store = await fresh();
     const l = await listForBuyer(store, "shop-sharma", "shop-lakshmi");
     const lakshmi = (await buildSnapshot(store, "shop-lakshmi", NOW))!;
-    const sellers = new Map([["shop-sharma", { name: "Sharma", distance_km: 1 }]]);
+    // No locations (same PIN code): no delivery estimate, so the saving is the price difference.
+    const sellers = new Map([["shop-sharma", { name: "Sharma", distance_km: null as number | null }]]);
     const recs = recommendDeals(lakshmi, [l], sellers, NOW);
     expect(recs).toHaveLength(1);
     expect(recs[0].saving).toBeGreaterThan(0);
+    expect(recs[0].delivery_est).toBeNull();
     expect(recs[0].suggested_qty).toBeLessThanOrEqual(5);
+    // 1 km away, a bike costs more than this small discount: not a deal.
+    const far = recommendDeals(lakshmi, [l], new Map([["shop-sharma", { name: "Sharma", distance_km: 1 }]]), NOW);
+    const bike = deliveryEstimate(1, recs[0].suggested_qty, lakshmi.skuMap.get(l.sku_id)!)!;
+    expect(bike).toBeGreaterThan(recs[0].gross_saving);
+    expect(far).toHaveLength(0);
 
     const sharma = (await buildSnapshot(store, "shop-sharma", NOW))!;
     expect(recommendDeals(sharma, [l], new Map([["shop-sharma", { name: "me", distance_km: 0 }]]), NOW)).toHaveLength(0);
@@ -96,6 +103,20 @@ describe("deals", () => {
   let store: MemoryStore;
   beforeEach(async () => {
     store = await fresh();
+  });
+
+  it("won't accept more than the seller still has on the shelf, and tells declined buyers", async () => {
+    const l = await listForBuyer(store, "shop-sharma", "shop-lakshmi");
+    const deal = await requestDeal(store, "shop-lakshmi", l.id, 3, NOW);
+    // The seller sold most of it over the counter since listing: count shows 1 left.
+    await store.addEvents([{ id: "ev-count", shop_id: "shop-sharma", sku_id: l.sku_id, type: "level", qty: 1, source: "web", ts: NOW.toISOString() }]);
+    await expect(decideDeal(store, "shop-sharma", deal.id, "accept", NOW)).rejects.toThrow(/about 1/);
+    expect((await store.getDeal(deal.id))!.status).toBe("requested");
+    expect((await store.getListing(l.id))!.qty_available).toBe(5);
+    // Withdrawing declines the open request and reports it.
+    const told: string[] = [];
+    await updateMyListing(store, "shop-sharma", l.id, { action: "withdraw" }, NOW, (d) => told.push(d.id));
+    expect(told).toEqual([deal.id]);
   });
 
   it("moves stock and charges the buyer's budget on accept", async () => {

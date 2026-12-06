@@ -3,13 +3,18 @@ import { getBotUsername, telegramConfigured, tg, webhookSecret } from "@/lib/tel
 
 /**
  * One-time bot setup: points Telegram's webhook at this app and sets the bot's
- * command menu. Open in a browser after deploying (or after starting a tunnel):
- *   https://<your-app>/api/telegram/setup?key=<CRON_SECRET>
- * The webhook URL is PUBLIC_BASE_URL if set, else the host you opened this on.
+ * command menu. Run once after deploying (or after starting a tunnel):
+ *   curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://<your-app>/api/telegram/setup
+ * The secret goes in a header, never the URL, so it stays out of logs.
+ * The webhook URL is PUBLIC_BASE_URL if set, else the host you called.
  * Telegram needs a public HTTPS URL, so localhost won't work; use a tunnel.
  */
-export async function GET(req: Request) {
-  if (!hasSecret(req)) return Response.json({ error: "Unauthorized. Add ?key=<CRON_SECRET>" }, { status: 401 });
+export async function GET() {
+  return Response.json({ error: 'Send a POST with the header "Authorization: Bearer <CRON_SECRET>" (see README).' }, { status: 405 });
+}
+
+export async function POST(req: Request) {
+  if (!hasSecret(req)) return Response.json({ error: 'Unauthorized. Send the header "Authorization: Bearer <CRON_SECRET>".' }, { status: 401 });
   if (!telegramConfigured()) return Response.json({ error: "Set TELEGRAM_BOT_TOKEN first (from @BotFather)" }, { status: 503 });
 
   const base = (process.env.PUBLIC_BASE_URL || origin(req)).replace(/\/$/, "");

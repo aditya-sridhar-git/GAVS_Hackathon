@@ -1,5 +1,6 @@
 import { CATALOG } from "@/data/catalog";
 import type { Store } from "./db/store";
+import { GuardrailError } from "./guardrails";
 import { normalizeName, similarity, SkuMatcher, type MatchResult } from "./sku-match";
 import type { Batch, Bill, Category, CreditEntry, Distributor, Sku, StockEvent, StockEventType } from "./types";
 import { addDays, istDate, round, uid } from "./util";
@@ -20,6 +21,29 @@ export interface BillInput {
   lines: BillLineInput[];
   image_path?: string | null;
   parsed?: unknown;
+}
+
+/**
+ * Starting assumptions for an item created from a bill, from the median of
+ * catalog items in the same category: a new paneer shouldn't get a six-month
+ * shelf life, and a new snack shouldn't start as a dead mover.
+ */
+const median = (xs: number[]) => {
+  const v = [...xs].sort((a, b) => a - b);
+  return v.length ? v[Math.floor(v.length / 2)] : NaN;
+};
+export function categoryDefaults(category: Category): { shelf_life_days: number; base_velocity: number } {
+  const peers = CATALOG.filter((c) => c.category === category);
+  const life = median(peers.map((c) => c.shelf_life_days));
+  const vel = median(peers.map((c) => c.base_velocity));
+  return { shelf_life_days: Number.isFinite(life) ? life : 180, base_velocity: Number.isFinite(vel) ? vel : 0.3 };
+}
+
+/** Midday IST on the bill's date, or now if the bill is from today (or the date is missing/odd). Never in the future. */
+export function purchaseTime(billDate: string | null | undefined, now = new Date()): Date {
+  if (!billDate || !/^\d{4}-\d{2}-\d{2}$/.test(billDate) || billDate >= istDate(now)) return now;
+  const t = new Date(`${billDate}T12:00:00+05:30`);
+  return Number.isNaN(t.getTime()) || t > now ? now : t;
 }
 
 async function allSkus(store: Store, shopId: string): Promise<Sku[]> {
@@ -69,12 +93,18 @@ export interface CommitResult {
 }
 
 export async function commitBill(store: Store, shopId: string, input: BillInput, now = new Date()): Promise<CommitResult> {
+  // Nothing to add: don't create an empty bill or an "Unknown supplier".
+  if (!input.lines.some((l) => Math.round(Number(l.qty)) > 0 && (l.sku_id || l.new_item))) {
+    throw new GuardrailError("No items to add. Pick at least one item with a quantity.", "invalid_item");
+  }
   const skus = await allSkus(store, shopId);
   const skuMap = new Map(skus.map((s) => [s.id, s]));
   const dist = await resolveDistributor(store, shopId, input.distributor_name);
   const billId = uid("bill");
-  const billDate = input.bill_date && /^\d{4}-\d{2}-\d{2}$/.test(input.bill_date) ? input.bill_date : istDate(now);
-  const purchasedAt = now.toISOString();
+  const billDate = input.bill_date && /^\d{4}-\d{2}-\d{2}$/.test(input.bill_date) && input.bill_date <= istDate(now) ? input.bill_date : istDate(now);
+  // Stock arrived on the bill's date, not when it was scanned; the forecaster depends on this.
+  const purchased = purchaseTime(billDate, now);
+  const purchasedAt = purchased.toISOString();
 
   const batches: Batch[] = [];
   const aliases: { id: string; shop_id: string; sku_id: string; alias: string }[] = [];
@@ -97,8 +127,7 @@ export async function commitBill(store: Store, shopId: string, input: BillInput,
         mrp: line.new_item.mrp ?? line.mrp ?? round(unit * 1.15),
         cost: unit,
         case_qty: 1,
-        shelf_life_days: 180,
-        base_velocity: 0.3,
+        ...categoryDefaults(line.new_item.category),
         aliases: [line.raw_name],
       };
       await store.addCustomSku(sku);
@@ -113,7 +142,7 @@ export async function commitBill(store: Store, shopId: string, input: BillInput,
     }
     let expiry = line.expiry_date && /^\d{4}-\d{2}-\d{2}$/.test(line.expiry_date) ? line.expiry_date : null;
     const estimated = !expiry;
-    if (!expiry) expiry = istDate(addDays(now, sku.shelf_life_days));
+    if (!expiry) expiry = istDate(addDays(purchased, sku.shelf_life_days));
     batches.push({
       id: uid("bat"),
       shop_id: shopId,
@@ -160,6 +189,8 @@ export interface RecordedEvent {
   matched: { sku_id: string; name: string } | null;
   confidence: MatchResult["confidence"];
   alternatives: string[];
+  /** Why nothing was recorded even though the item may be known. */
+  problem?: "missing_qty" | "zero_qty";
 }
 
 /** Records only confident matches; returns the rest so the agent can ask the owner. */
@@ -175,7 +206,18 @@ export async function recordStockEvents(
   const events: StockEvent[] = [];
   const out: RecordedEvent[] = [];
   for (const it of items) {
-    const qty = it.type === "stockout" ? 0 : Math.max(0, Math.round(Number(it.qty ?? 0)));
+    // A count, sale or write-off needs a number. Treating a missing one as 0 would
+    // silently mark the shelf empty, so report it back instead of guessing.
+    const rawQty = it.qty === null || it.qty === undefined ? NaN : Number(it.qty);
+    if (it.type !== "stockout" && !Number.isFinite(rawQty)) {
+      out.push({ input: it.name, type: it.type, qty: 0, matched: null, confidence: "low", alternatives: [], problem: "missing_qty" });
+      continue;
+    }
+    const qty = it.type === "stockout" ? 0 : Math.max(0, Math.round(rawQty));
+    if ((it.type === "sale" || it.type === "writeoff" || it.type === "transfer_out") && qty === 0) {
+      out.push({ input: it.name, type: it.type, qty: 0, matched: null, confidence: "low", alternatives: [], problem: "zero_qty" });
+      continue;
+    }
     let sku = it.sku_id ? skus.get(it.sku_id) : undefined;
     let res: MatchResult | null = null;
     // A caller that names a sku_id already picked the item. If that id is gone, don't guess a

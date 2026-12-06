@@ -1,7 +1,9 @@
 import { isNeighbour, nearbySnapshots, type NearbySnapshot } from "./cluster";
 import type { Store } from "./db/store";
-import { GuardrailError, assertWithinBudget } from "./guardrails";
+import { GuardrailError, assertWithinBudget, budgetView } from "./guardrails";
+import { withShopLock } from "./shop-lock";
 import { buildSnapshot, type ShopSnapshot } from "./snapshot";
+import { dealWeight, quoteVehicles } from "./transport";
 import { MARKET_ORDER_NOTE, type Batch, type Listing, type ListingReason, type MarketDeal, type Order, type Shop, type StockEvent } from "./types";
 import { DAY_MS, addDays, daysBetween, round, uid } from "./util";
 
@@ -40,6 +42,7 @@ export interface ListingSuggestion {
   days_to_expiry: number | null;
   reason: Exclude<ListingReason, "manual">;
   why: string;
+  why_hi: string;
   likely_buyers: LikelyBuyer[];
 }
 
@@ -78,6 +81,7 @@ export function suggestListings(me: ShopSnapshot, neighbours: NearbySnapshot[], 
     let expiry: string | null = null;
     let dte: number | null = null;
     let why = "";
+    let whyHi = "";
 
     if (live.length) {
       const first = live.reduce((a, b) => (a.days_to_expiry <= b.days_to_expiry ? a : b));
@@ -87,6 +91,7 @@ export function suggestListings(me: ShopSnapshot, neighbours: NearbySnapshot[], 
       expiry = first.expiry_date;
       dte = first.days_to_expiry;
       why = `${qty} won't sell here before expiry in ${dte} days`;
+      whyHi = `${qty} पीस ${dte} दिन में एक्सपायरी से पहले यहां नहीं बिकेंगे`;
     } else {
       const excess = Math.floor(row.stats.stock - v * 30);
       if (excess < 2 || (row.status !== "slow" && v >= 0.05)) continue;
@@ -97,6 +102,7 @@ export function suggestListings(me: ShopSnapshot, neighbours: NearbySnapshot[], 
       dte = dated?.days_to_expiry ?? null;
       if (dte !== null && dte < MIN_DAYS_TO_EXPIRY) continue;
       why = reason === "dead" ? "No sales seen recently" : `More than a month of stock (${Math.round(row.stats.days_cover)} days of cover)`;
+      whyHi = reason === "dead" ? "हाल में कोई बिक्री नहीं" : `एक महीने से ज़्यादा का स्टॉक (${Math.round(row.stats.days_cover)} दिन)`;
     }
 
     qty = Math.min(qty, stock);
@@ -114,6 +120,7 @@ export function suggestListings(me: ShopSnapshot, neighbours: NearbySnapshot[], 
       days_to_expiry: dte,
       reason,
       why,
+      why_hi: whyHi,
       likely_buyers: likelyBuyers(row.sku.id, dte ?? NO_EXPIRY_HORIZON, neighbours, me.shop.id),
     });
   }
@@ -135,7 +142,23 @@ export interface DealRecommendation {
   days_to_expiry: number | null;
   in_plan: boolean;
   why: string;
+  why_hi: string;
   score: number;
+  /** Price saving before delivery. `saving` is after the estimated delivery fare. */
+  gross_saving: number;
+  /** Cheapest vehicle that fits, for the estimated road distance; null when either shop has no location. */
+  delivery_est: number | null;
+}
+
+/** Roads wind: straight-line distance times this is a fair road-distance guess (the booking uses the real route). */
+const ROAD_FACTOR = 1.3;
+
+/** Fare of the smallest vehicle that carries `qty` of this item over `km` (straight line). */
+export function deliveryEstimate(km: number | null, qty: number, sku: { pack: string; name: string } | null): number | null {
+  if (km === null) return null;
+  const kg = dealWeight(qty, sku).total_kg;
+  const v = quoteVehicles(km * ROAD_FACTOR, kg).find((q) => q.recommended);
+  return v ? v.fare.total : null;
 }
 
 export function listingLive(l: Listing, now: Date): boolean {
@@ -166,15 +189,34 @@ export function recommendDeals(me: ShopSnapshot, listings: Listing[], sellers: M
     const qty = Math.min(l.qty_available, want);
     if (qty < 1) continue;
     const myCost = me.lastCost.get(l.sku_id) ?? row?.sku.cost ?? l.seller_unit_cost;
-    const saving = Math.round((myCost - l.unit_price) * qty);
+    const gross = Math.round((myCost - l.unit_price) * qty);
+    // A discount that the delivery eats isn't a deal: judge it after the cheapest vehicle's fare.
+    const delivery = deliveryEstimate(seller.distance_km, qty, row?.sku ?? { pack: "", name: l.name });
+    const saving = gross - (delivery ?? 0);
     if (saving <= 0) continue;
     const urgent = row?.status === "out" || row?.status === "low";
-    const parts = [`You sell ~${round(v * 7, 1)}/week, so ${qty} clears in ${Math.max(1, Math.round(((row?.stats.stock ?? 0) + qty) / v))} days`];
-    if (planLine) parts.push(`already on your reorder list from ${planLine.distributor_name.split(" (")[0]}`);
-    if (urgent) parts.push(row?.status === "out" ? "you're out of it" : "you're running low");
+    const clears = Math.max(1, Math.round(((row?.stats.stock ?? 0) + qty) / v));
+    const supplier = planLine?.distributor_name.split(" (")[0];
+    // English for the agent and chat bots; Devanagari for Hindi screens.
+    const parts = [`You sell ~${round(v * 7, 1)}/week, so ${qty} clears in ${clears} days`];
+    const partsHi = [`आप हफ़्ते में ~${round(v * 7, 1)} बेचते हैं, ${qty} पीस ${clears} दिन में निकल जाएंगे`];
+    if (planLine) {
+      parts.push(`already on your reorder list from ${supplier}`);
+      partsHi.push(`${supplier} के ऑर्डर में पहले से है`);
+    }
+    if (urgent) {
+      parts.push(row?.status === "out" ? "you're out of it" : "you're running low");
+      partsHi.push(row?.status === "out" ? "आपके पास खत्म है" : "आपके पास कम है");
+    }
+    if (delivery !== null) {
+      parts.push(`after ~₹${delivery} delivery`);
+      partsHi.push(`~₹${delivery} डिलीवरी के बाद`);
+    }
     out.push({
       listing: l,
       seller_name: seller.name,
+      gross_saving: gross,
+      delivery_est: delivery,
       distance_km: seller.distance_km === null ? null : round(seller.distance_km, 1),
       suggested_qty: qty,
       my_unit_cost: round(myCost, 2),
@@ -183,6 +225,7 @@ export function recommendDeals(me: ShopSnapshot, listings: Listing[], sellers: M
       days_to_expiry: dte,
       in_plan: !!planLine,
       why: parts.join("; "),
+      why_hi: partsHi.join("; "),
       score: saving * (planLine ? 1.5 : 1) * (urgent ? 1.3 : 1),
     });
   }
@@ -320,6 +363,8 @@ export async function updateMyListing(
   listingId: string,
   change: { action: "withdraw" } | { action: "edit"; qty?: number; unit_price?: number },
   now: Date = new Date(),
+  /** Called for each open request a withdrawal declines (so the buyer can be told). */
+  onDeclined?: (d: MarketDeal) => void,
 ): Promise<Listing> {
   const l = await store.getListing(listingId);
   if (!l || l.seller_shop_id !== shopId) throw new GuardrailError("Listing not found", "not_allowed");
@@ -327,7 +372,9 @@ export async function updateMyListing(
   if (change.action === "withdraw") {
     if (!(await store.updateListing(l.id, { status: "withdrawn" }, { status: "active" }))) throw new GuardrailError("Listing changed, try again", "bad_transition");
     for (const d of await store.listDeals(shopId)) {
-      if (d.listing_id === l.id && d.status === "requested") await store.updateDeal(d.id, { status: "declined", decided_at: now.toISOString() }, "requested");
+      if (d.listing_id === l.id && d.status === "requested" && (await store.updateDeal(d.id, { status: "declined", decided_at: now.toISOString() }, "requested"))) {
+        onDeclined?.({ ...d, status: "declined", decided_at: now.toISOString() });
+      }
     }
     return { ...l, status: "withdrawn" };
   }
@@ -384,7 +431,15 @@ export async function requestDeal(store: Store, buyerShopId: string, listingId: 
  * their weekly budget) and a batch with the same expiry, and the seller's
  * stock drops by a transfer_out event.
  */
-export async function decideDeal(store: Store, shopId: string, dealId: string, action: "accept" | "decline" | "cancel", now: Date = new Date()): Promise<MarketDeal> {
+export async function decideDeal(
+  store: Store,
+  shopId: string,
+  dealId: string,
+  action: "accept" | "decline" | "cancel",
+  now: Date = new Date(),
+  /** Called for other buyers' requests this decision declines (so they can be told). */
+  onDeclined?: (d: MarketDeal) => void,
+): Promise<MarketDeal> {
   const deal = await store.getDeal(dealId);
   if (!deal || (deal.seller_shop_id !== shopId && deal.buyer_shop_id !== shopId)) throw new GuardrailError("Deal not found", "not_allowed");
   const mustBe = action === "cancel" ? deal.buyer_shop_id : deal.seller_shop_id;
@@ -397,11 +452,21 @@ export async function decideDeal(store: Store, shopId: string, dealId: string, a
     if (!(await store.updateDeal(deal.id, { status, decided_at: at }, "requested"))) throw new GuardrailError("This request was already decided", "bad_transition");
     return { ...deal, status, decided_at: at };
   }
+  // Accepting commits the buyer's money: serialise with the buyer's own approvals (lib/orders.ts).
+  return withShopLock(deal.buyer_shop_id, () => acceptDeal(store, deal, now, onDeclined));
+}
 
-  const [l, buyer, seller] = await Promise.all([store.getListing(deal.listing_id), buildSnapshot(store, deal.buyer_shop_id, now), store.getShop(deal.seller_shop_id)]);
+async function acceptDeal(store: Store, deal: MarketDeal, now: Date, onDeclined?: (d: MarketDeal) => void): Promise<MarketDeal> {
+  const at = now.toISOString();
+  const [l, buyer, sellerSnap] = await Promise.all([store.getListing(deal.listing_id), buildSnapshot(store, deal.buyer_shop_id, now), buildSnapshot(store, deal.seller_shop_id, now)]);
   if (!l || l.status !== "active") throw new GuardrailError("This listing is no longer active", "bad_transition");
   if (l.qty_available < deal.qty) throw new GuardrailError(`Only ${l.qty_available} left on this listing`, "bad_transition");
-  if (!buyer || !seller) throw new GuardrailError("Shop not found", "not_allowed");
+  if (!buyer || !sellerSnap) throw new GuardrailError("Shop not found", "not_allowed");
+  // The listing may be older than what's really on the shelf (counter sales since). Don't hand over stock that isn't there.
+  const have = Math.floor((sellerSnap.inventory.find((r) => r.sku.id === deal.sku_id)?.stats.stock ?? 0) + 0.5);
+  if (have < deal.qty) {
+    throw new GuardrailError(`You have about ${have} ${deal.name} left, fewer than the ${deal.qty} asked. Edit the listing or decline.`, "bad_transition");
+  }
   if (deal.total > buyer.budget.available) {
     throw new GuardrailError(`${buyer.shop.name} has only ₹${buyer.budget.available.toLocaleString("en-IN")} left in this week's budget`, "over_budget");
   }
@@ -418,7 +483,7 @@ export async function decideDeal(store: Store, shopId: string, dealId: string, a
     id: uid("ord"),
     shop_id: deal.buyer_shop_id,
     distributor_id: null,
-    distributor_name: `Neighbour: ${seller.name}`,
+    distributor_name: `Neighbour: ${sellerSnap.shop.name}`,
     status: "approved",
     total: deal.total,
     items: [{ sku_id: deal.sku_id, name: deal.name, qty: deal.qty, unit_cost: deal.unit_price, reason: "Neighbour market" }],
@@ -428,26 +493,53 @@ export async function decideDeal(store: Store, shopId: string, dealId: string, a
     created_at: deal.created_at,
     decided_at: at,
   };
-  const batch: Batch = {
-    id: uid("bat"),
-    shop_id: deal.buyer_shop_id,
-    sku_id: deal.sku_id,
-    qty_in: deal.qty,
-    unit_cost: deal.unit_price,
-    expiry_date: deal.expiry_date,
-    purchased_at: at,
-    bill_id: null,
-    distributor_id: null,
+  let orderSaved = false;
+  // Undo in reverse if any later step fails, so a half-done accept doesn't leave stock "moved"
+  // with no order (the stores have no transactions). A buyer batch already written can't be
+  // removed, so the stock writes come last.
+  const undo = async () => {
+    if (orderSaved) await store.updateOrder(order.id, { status: "cancelled" }, "approved");
+    await store.updateListing(l.id, { qty_available: l.qty_available, status: "active" }, { qty_available: left });
+    await store.updateDeal(deal.id, { status: "requested", decided_at: null }, "accepted");
   };
-  const out: StockEvent = { id: uid("ev"), shop_id: deal.seller_shop_id, sku_id: deal.sku_id, type: "transfer_out", qty: deal.qty, source: "web", ts: at };
-  await store.addOrder(order);
-  await store.addBatches([batch]);
-  await store.addEvents([out]);
-  await store.updateDeal(deal.id, { order_id: order.id }, "accepted");
+  try {
+    await store.addOrder(order);
+    orderSaved = true;
+    // Same re-check as order approval: another commitment may have landed on another server.
+    const [credit, orders] = await Promise.all([store.listCredit(deal.buyer_shop_id), store.listOrders(deal.buyer_shop_id)]);
+    const after = budgetView(buyer.shop, credit, orders, now);
+    if (after.committed_7d > after.usable) {
+      await undo();
+      throw new GuardrailError(`${buyer.shop.name} just approved other orders, and this one no longer fits this week's budget.`, "over_budget");
+    }
+    const batch: Batch = {
+      id: uid("bat"),
+      shop_id: deal.buyer_shop_id,
+      sku_id: deal.sku_id,
+      qty_in: deal.qty,
+      unit_cost: deal.unit_price,
+      expiry_date: deal.expiry_date,
+      purchased_at: at,
+      bill_id: null,
+      distributor_id: null,
+    };
+    const out: StockEvent = { id: uid("ev"), shop_id: deal.seller_shop_id, sku_id: deal.sku_id, type: "transfer_out", qty: deal.qty, source: "web", ts: at };
+    await store.updateDeal(deal.id, { order_id: order.id }, "accepted");
+    await store.addEvents([out]);
+    await store.addBatches([batch]);
+  } catch (e) {
+    if (!(e instanceof GuardrailError)) {
+      console.error("deal accept failed, rolling back", deal.id, e);
+      await undo().catch((u) => console.error("deal rollback failed", deal.id, u));
+    }
+    throw e;
+  }
 
-  // Other requests that no longer fit what's left are declined.
+  // Other requests that no longer fit what's left are declined, and their buyers told.
   for (const d of await store.listDeals(deal.seller_shop_id)) {
-    if (d.listing_id === l.id && d.status === "requested" && d.qty > left) await store.updateDeal(d.id, { status: "declined", decided_at: at }, "requested");
+    if (d.listing_id === l.id && d.status === "requested" && d.qty > left && (await store.updateDeal(d.id, { status: "declined", decided_at: at }, "requested"))) {
+      onDeclined?.({ ...d, status: "declined", decided_at: at });
+    }
   }
   return { ...deal, status: "accepted", decided_at: at, order_id: order.id };
 }

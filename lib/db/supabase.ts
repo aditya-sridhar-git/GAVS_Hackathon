@@ -64,6 +64,12 @@ export class SupabaseStore implements Store {
     await this.insert("shops", [shop]);
     await this.insert("distributors", distributors);
   }
+  async deleteNewShop(id: string) {
+    const { error: e1 } = await this.db.from("distributors").delete().eq("shop_id", id);
+    if (e1) throw new Error(`deleteNewShop distributors: ${e1.message}`);
+    const { error: e2 } = await this.db.from("shops").delete().eq("id", id).eq("is_demo", false);
+    if (e2) throw new Error(`deleteNewShop shops: ${e2.message}`);
+  }
   async createUser(user: AppUser) {
     await this.insert("app_users", [user]);
   }
@@ -240,24 +246,52 @@ export class SupabaseStore implements Store {
   async resetDemo(data: SeedData) {
     const { data: demoRows, error } = await this.db.from("shops").select("id").eq("is_demo", true);
     if (error) throw new Error(`resetDemo: ${error.message}`);
-    const ids = [...new Set([...(demoRows ?? []).map((r: { id: string }) => r.id), ...data.shops.map((s) => s.id)])];
-    if (ids.length) {
-      // Market rows first (they reference shops on both sides), then children, then the demo shops.
-      for (const [t, cols] of [["market_deals", ["buyer_shop_id", "seller_shop_id"]], ["market_listings", ["seller_shop_id"]]] as const) {
-        for (const c of cols) {
-          const { error: e } = await this.db.from(t).delete().in(c, ids);
-          if (e) throw new Error(`resetDemo ${t}: ${e.message}`);
-        }
-      }
-      // Children first, then the demo shops themselves. Real shops are never matched.
-      for (const t of ["agent_runs", "orders", "credit_ledger", "stock_events", "batches", "bills", "sku_aliases", "custom_skus", "distributors", "app_users"]) {
-        const { error: e } = await this.db.from(t).delete().in("shop_id", ids);
+    const seedIds = new Set(data.shops.map((s) => s.id));
+    const ids = [...new Set([...(demoRows ?? []).map((r: { id: string }) => r.id), ...seedIds])];
+    const del = async (t: string, col: string, vals: string[]) => {
+      for (let i = 0; i < vals.length; i += 200) {
+        const { error: e } = await this.db.from(t).delete().in(col, vals.slice(i, i + 200));
         if (e) throw new Error(`resetDemo ${t}: ${e.message}`);
       }
-      const { error: e } = await this.db.from("shops").delete().in("id", ids);
-      if (e) throw new Error(`resetDemo shops: ${e.message}`);
+    };
+    if (ids.length) {
+      // Deals with a real shop on the other side belong to that shop too: keep them and their listings.
+      // Demo shop rows are therefore updated in place (upsert below), never deleted, since deleting
+      // a shop cascades to every deal and listing that references it.
+      const deals: { id: string; listing_id: string; seller_shop_id: string; buyer_shop_id: string }[] = [];
+      for (const c of ["buyer_shop_id", "seller_shop_id"]) {
+        const { data: rows, error: e } = await this.db.from("market_deals").select("id,listing_id,seller_shop_id,buyer_shop_id").in(c, ids);
+        if (e) throw new Error(`resetDemo market_deals: ${e.message}`);
+        deals.push(...((rows ?? []) as typeof deals));
+      }
+      const demo = new Set(ids);
+      const real = deals.filter((x) => !demo.has(x.seller_shop_id) || !demo.has(x.buyer_shop_id));
+      const keptDeals = new Set(real.map((x) => x.id));
+      const keptListings = new Set(real.map((x) => x.listing_id));
+      await del("market_deals", "id", [...new Set(deals.map((x) => x.id))].filter((id) => !keptDeals.has(id)));
+      const { data: listings, error: le } = await this.db.from("market_listings").select("id").in("seller_shop_id", ids);
+      if (le) throw new Error(`resetDemo market_listings: ${le.message}`);
+      await del("market_listings", "id", (listings ?? []).map((l: { id: string }) => l.id).filter((id) => !keptListings.has(id)));
+      for (const t of ["agent_runs", "orders", "credit_ledger", "stock_events", "batches", "bills", "sku_aliases", "custom_skus", "distributors", "app_users"]) {
+        await del(t, "shop_id", ids);
+      }
+      // Old demo shops the new seed doesn't have.
+      await del("shops", "id", ids.filter((id) => !seedIds.has(id)));
     }
-    await this.insert("shops", data.shops);
+    try {
+      const { error: ue } = await this.db.from("shops").upsert(data.shops, { onConflict: "id" });
+      if (ue) throw new Error(`shops: ${ue.message}`);
+      await this.insertSeedRows(data);
+    } catch (e) {
+      // No transactions over the REST API. Rather than leave half-filled demo shops (which
+      // ensureSeeded would take as seeded), remove them so the next request seeds from scratch.
+      await this.db.from("shops").delete().in("id", [...seedIds]).then(({ error: ce }) => ce && console.error("resetDemo cleanup failed", ce.message));
+      throw e;
+    }
+  }
+
+  /** Everything in the seed except the shops themselves. */
+  private async insertSeedRows(data: SeedData) {
     await this.insert("distributors", data.distributors);
     await this.insert("custom_skus", data.customSkus);
     await this.insert("sku_aliases", data.aliases);
@@ -270,10 +304,44 @@ export class SupabaseStore implements Store {
     await this.insert("market_deals", data.deals);
   }
 
+  /**
+   * The demo shop rows double as a lock: a plain insert succeeds for exactly one instance
+   * (the ids are primary keys). They go in with is_demo=false, so ensureSeeded elsewhere keeps
+   * waiting, and are flipped to demo only once everything else is in.
+   */
+  async seedDemo(data: SeedData, retried = false): Promise<"seeded" | "busy"> {
+    const ids = data.shops.map((s) => s.id);
+    const now = new Date().toISOString();
+    const { error } = await this.db.from("shops").insert(data.shops.map((s) => ({ ...s, is_demo: false, created_at: now })));
+    if (error) {
+      if (error.code !== "23505") throw new Error(`seed shops: ${error.message}`);
+      // Another instance holds the lock. If it died mid-seed (rows old and never flipped), clear them and try once more.
+      const { data: rows, error: re } = await this.db.from("shops").select("id,is_demo,created_at").in("id", ids);
+      if (re) throw new Error(`seed shops: ${re.message}`);
+      const stale = (rows ?? []).length > 0 && (rows as { is_demo: boolean; created_at: string }[]).every((r) => !r.is_demo && Date.now() - Date.parse(r.created_at) > 2 * 60_000);
+      if (stale && !retried) {
+        await this.db.from("shops").delete().in("id", ids).eq("is_demo", false);
+        return this.seedDemo(data, true);
+      }
+      return "busy";
+    }
+    try {
+      await this.insertSeedRows(data);
+      for (const s of data.shops) {
+        const { error: fe } = await this.db.from("shops").update({ is_demo: true, created_at: s.created_at }).eq("id", s.id);
+        if (fe) throw new Error(`seed shops: ${fe.message}`);
+      }
+    } catch (e) {
+      await this.db.from("shops").delete().in("id", ids).then(({ error: ce }) => ce && console.error("seed cleanup failed", ce.message));
+      throw e;
+    }
+    return "seeded";
+  }
+
   private schemaOk = false;
   async checkSchema() {
     if (this.schemaOk) return;
-    const a = await this.db.from("shops").select("id,is_demo,link_code,link_code_expires,lat,lng,market_radius_km").limit(1);
+    const a = await this.db.from("shops").select("id,is_demo,link_code,link_code_expires,lat,lng,market_radius_km,share_insights").limit(1);
     if (a.error) throw new Error(`schema: ${a.error.message}`);
     const b = await this.db.from("app_users").select("id").limit(1);
     if (b.error) throw new Error(`schema: ${b.error.message}`);

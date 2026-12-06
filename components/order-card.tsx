@@ -3,14 +3,15 @@
 import { Check, ChevronDown, Loader2, Minus, Pencil, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type { Order } from "@/lib/types";
+import { t } from "@/lib/i18n";
+import type { Lang, Order } from "@/lib/types";
 import { cn, inr } from "@/lib/util";
 import { api } from "./actions";
 import { btn } from "./ui";
 
 const PREVIEW = 4;
 
-export function OrderCard({ order }: { order: Order }) {
+export function OrderCard({ order, lang: L = "en" }: { order: Order; lang?: Lang }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -18,6 +19,14 @@ export function OrderCard({ order }: { order: Order }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<"approved" | "rejected" | null>(null);
+  // Reject takes two taps: it sits next to Edit and can't be undone.
+  const [confirmReject, setConfirmReject] = useState(false);
+  const original = () => Object.fromEntries(order.items.map((i) => [i.sku_id, i.qty]));
+  const cancelEdit = () => {
+    setQty(original());
+    setError(null);
+    setEditing(false);
+  };
 
   const editedTotal = Math.round(order.items.reduce((s, i) => s + (qty[i.sku_id] ?? 0) * i.unit_cost, 0));
   const items = editing || expanded ? order.items : order.items.slice(0, PREVIEW);
@@ -25,6 +34,7 @@ export function OrderCard({ order }: { order: Order }) {
   async function act(action: "approve" | "reject" | "edit") {
     setBusy(action);
     setError(null);
+    setConfirmReject(false);
     try {
       await api(`/api/orders/${order.id}`, {
         method: "PATCH",
@@ -57,7 +67,8 @@ export function OrderCard({ order }: { order: Order }) {
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold">{order.distributor_name.split(" (")[0]}</div>
           <div className="text-xs text-ink-3">
-            {order.items.length} items{order.created_by === "cron" ? " · by morning agent" : ""}
+            {order.items.length === 1 ? t("item", L) : t("items", L, { n: order.items.length })}
+            {order.created_by === "cron" ? t("byMorningAgent", L) : ""}
           </div>
         </div>
         <div className="tabular text-xl font-semibold">{inr(editing ? editedTotal : order.total)}</div>
@@ -90,34 +101,52 @@ export function OrderCard({ order }: { order: Order }) {
       </ul>
       {!editing && order.items.length > PREVIEW && (
         <button onClick={() => setExpanded((x) => !x)} className="mx-4 mt-1 inline-flex items-center gap-1 text-xs font-medium text-ink-3 hover:text-ink-2">
-          {expanded ? "Less" : `+${order.items.length - PREVIEW} more`} <ChevronDown className={cn("h-3.5 w-3.5 transition", expanded && "rotate-180")} />
+          {expanded ? t("less", L) : t("more", L, { n: order.items.length - PREVIEW })} <ChevronDown className={cn("h-3.5 w-3.5 transition", expanded && "rotate-180")} />
         </button>
       )}
 
       <div className="flex gap-2 p-4 pt-3">
         {done ? (
           <div className={cn("flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-sm font-semibold", done === "approved" ? "bg-good-soft text-good-text" : "bg-surface-2 text-ink-3")}>
-            {done === "approved" ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />} {done === "approved" ? "Approved" : "Rejected"}
+            {done === "approved" ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />} {t(done === "approved" ? "status_approved" : "status_rejected", L)}
           </div>
         ) : editing ? (
           <>
             <button className={btn.primary + " flex-1"} disabled={!!busy} onClick={() => act("edit")}>
-              {busy === "edit" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save
+              {busy === "edit" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} {t("save", L)}
             </button>
-            <button className={btn.secondary} disabled={!!busy} onClick={() => setEditing(false)}>
-              Cancel
+            <button className={btn.secondary} disabled={!!busy} onClick={cancelEdit}>
+              {t("cancel", L)}
+            </button>
+          </>
+        ) : confirmReject ? (
+          <>
+            <span className="flex flex-1 items-center text-sm font-medium">{t("rejectConfirm", L, { x: inr(order.total) })}</span>
+            <button className={btn.danger} disabled={!!busy} onClick={() => act("reject")}>
+              {busy === "reject" && <Loader2 className="h-4 w-4 animate-spin" />} {t("yesReject", L)}
+            </button>
+            <button className={btn.secondary} disabled={!!busy} onClick={() => setConfirmReject(false)}>
+              {t("keep", L)}
             </button>
           </>
         ) : (
           <>
             <button className={btn.primary + " flex-1"} disabled={!!busy} onClick={() => act("approve")}>
-              {busy === "approve" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Approve
+              {busy === "approve" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} {t("approve", L)}
             </button>
-            <button className={btn.secondary + " px-3.5"} disabled={!!busy} onClick={() => setEditing(true)} aria-label="Edit">
+            <button
+              className={btn.secondary + " px-3.5"}
+              disabled={!!busy}
+              onClick={() => {
+                setError(null);
+                setEditing(true);
+              }}
+              aria-label={t("edit", L)}
+            >
               <Pencil className="h-4 w-4" />
             </button>
-            <button className={btn.danger + " px-3.5"} disabled={!!busy} onClick={() => act("reject")} aria-label="Reject">
-              {busy === "reject" ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
+            <button className={btn.danger + " px-3.5"} disabled={!!busy} onClick={() => setConfirmReject(true)} aria-label={t("reject", L)}>
+              <X className="h-4 w-4" />
             </button>
           </>
         )}

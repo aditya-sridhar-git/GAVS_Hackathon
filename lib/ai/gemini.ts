@@ -1,4 +1,5 @@
 import "server-only";
+import { PublicError } from "../errors";
 import { GoogleGenAI, type GenerateContentParameters, type GenerateContentResponse, type Part } from "@google/genai";
 import type { z } from "zod";
 
@@ -9,7 +10,7 @@ export function geminiConfigured(): boolean {
 }
 
 export function gemini(): GoogleGenAI {
-  if (!process.env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not set");
+  if (!process.env.GEMINI_API_KEY) throw new PublicError("AI isn't set up on this server (GEMINI_API_KEY is missing).");
   client ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
   return client;
 }
@@ -70,7 +71,9 @@ export async function generate(
       if (i < models.length - 1) await sleep(300);
     }
   }
-  throw new Error(`The AI service is busy right now. Please try again in a minute. (${last instanceof Error ? last.message.slice(0, 120) : ""})`);
+  // Provider detail goes to the server log only; owners get a plain message.
+  console.error("Gemini: all models failed", last instanceof Error ? last.message.slice(0, 300) : last);
+  throw new PublicError("The AI service is busy right now. Please try again in a minute.");
 }
 
 const COOLDOWN_MS = 60_000;
@@ -98,13 +101,24 @@ export async function generateJson<T>(opts: { system: string; parts: Part[]; jso
     },
   });
   const text = res.text ?? "";
+  // A garbled reply is the model's fault, not the caller's: don't let it surface as a 400 "Invalid request".
+  const unreadable = (detail: unknown) => {
+    console.error("Gemini returned unusable JSON", detail instanceof Error ? detail.message.slice(0, 300) : detail);
+    return new PublicError("The AI couldn't read that clearly. Please try again.", 502);
+  };
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
     const m = text.match(/\{[\s\S]*\}/);
-    if (!m) throw new Error("Model did not return JSON");
-    raw = JSON.parse(m[0]);
+    try {
+      raw = m ? JSON.parse(m[0]) : undefined;
+    } catch (e) {
+      throw unreadable(e);
+    }
+    if (raw === undefined) throw unreadable(text.slice(0, 200));
   }
-  return opts.schema.parse(raw);
+  const parsed = opts.schema.safeParse(raw);
+  if (!parsed.success) throw unreadable(parsed.error);
+  return parsed.data;
 }

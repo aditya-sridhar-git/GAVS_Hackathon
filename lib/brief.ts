@@ -35,7 +35,7 @@ export function composeBrief(snap: ShopSnapshot, format: "whatsapp" | "web" = "w
     lines.push(b(hi ? `⚠️ Expiry ka khatra (${inr(snap.metrics.value_at_risk)})` : `⚠️ Expiry risk (${inr(snap.metrics.value_at_risk)})`));
     for (const e of exp) {
       const when = e.risk.expired ? (hi ? "expire ho gaya" : "expired") : hi ? `${e.risk.days_to_expiry} din` : `${e.risk.days_to_expiry}d`;
-      lines.push(`• ${e.sku.name}: ${e.risk.units_at_risk} pcs, ${when}. ${e.action.label}`);
+      lines.push(`• ${e.sku.name}: ${e.risk.units_at_risk} pcs, ${when}. ${hi ? e.action.label_hi : e.action.label}`);
     }
   }
 
@@ -60,7 +60,7 @@ export function composeBrief(snap: ShopSnapshot, format: "whatsapp" | "web" = "w
     for (const o of snap.pending.slice(0, 3)) lines.push(`• ${o.distributor_name.split(" (")[0]}: ${inr(o.total)}`);
     lines.push(hi ? `Budget bacha: ${inr(snap.budget.available)}. Approve karne ke liye *HAAN* likhein, cancel ke liye *NAHI*.` : `Budget left: ${inr(snap.budget.available)}. Reply *YES* to approve or *NO* to drop it.`);
   } else if (snap.plan.lines.length) {
-    lines.push(hi ? `🧾 Suggested order: ${snap.plan.lines.length} items, ${inr(snap.plan.total)} (budget ${inr(snap.budget.available)})` : `🧾 Suggested order: ${snap.plan.lines.length} items, ${inr(snap.plan.total)} (budget ${inr(snap.budget.available)})`);
+    lines.push(hi ? `🧾 Sujhaya gaya order: ${snap.plan.lines.length} cheezein, ${inr(snap.plan.total)} (budget bacha ${inr(snap.budget.available)})` : `🧾 Suggested order: ${snap.plan.lines.length} items, ${inr(snap.plan.total)} (budget ${inr(snap.budget.available)})`);
   }
 
   if (market && (market.requests > 0 || market.deals > 0)) {

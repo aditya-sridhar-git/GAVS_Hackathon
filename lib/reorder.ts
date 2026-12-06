@@ -61,12 +61,12 @@ export function planReorder(input: PlanInput): ReorderPlan {
     const st = input.stats.get(sku.id);
     if (!st || st.velocity <= 0.01) continue;
 
+    // Units that will expire unsold don't count as stock: they won't be sold
+    // (oldest sells first), so they can't stop the shelf from going empty.
     const risk = input.risks.get(sku.id) ?? [];
     const atRiskUnits = risk.reduce((s, r) => s + r.units_at_risk, 0);
-    if (atRiskUnits > 0) {
-      held_back.push({ sku_id: sku.id, name: sku.name, reason: `${atRiskUnits} units may expire unsold, so clear those first` });
-      continue;
-    }
+    const stock = Math.max(0, st.stock - atRiskUnits);
+    const daysCover = st.stock > 0 && Number.isFinite(st.days_cover) ? st.days_cover * (stock / st.stock) : st.days_cover;
 
     const dist = input.distributorFor(sku);
     const lead = dist ? daysUntilVisit(dist.visit_days, input.now, dist.lead_days) : 2;
@@ -74,14 +74,17 @@ export function planReorder(input: PlanInput): ReorderPlan {
     const pending = input.pendingQty.get(sku.id) ?? 0;
     const fc = forecastDemand(st.velocity, sku.category, input.now, lead + cycle + safety, input.festivals);
     const fcMin = forecastDemand(st.velocity, sku.category, input.now, lead + Math.min(cycle, safety) + 1, input.festivals);
-    let need = fc.units - st.stock - pending;
-    if (need < 0.5) continue;
-    let minNeed = Math.max(1, Math.min(need, fcMin.units - st.stock - pending));
+    let need = fc.units - stock - pending;
+    if (need < 0.5) {
+      if (atRiskUnits > 0) held_back.push({ sku_id: sku.id, name: sku.name, reason: `${atRiskUnits} units may expire unsold, so clear those first` });
+      continue;
+    }
+    let minNeed = Math.max(1, Math.min(need, fcMin.units - stock - pending));
 
     // Dead-stock prevention for short shelf-life items.
     if (sku.shelf_life_days <= 30) {
       const maxSellable = st.velocity * sku.shelf_life_days * PERISHABLE_FILL * (fc.peak_mult || 1);
-      need = Math.min(need, Math.max(1, maxSellable - st.stock));
+      need = Math.min(need, Math.max(1, maxSellable - stock));
       minNeed = Math.min(minNeed, need);
     }
 
@@ -95,7 +98,7 @@ export function planReorder(input: PlanInput): ReorderPlan {
 
     const unit = input.lastCost.get(sku.id) ?? sku.cost;
     const urgency: ReorderLine["urgency"] =
-      st.days_cover <= lead + 1 ? "critical" : st.days_cover <= lead + safety + 1 ? "soon" : "top-up";
+      daysCover <= lead + 1 ? "critical" : daysCover <= lead + safety + 1 ? "soon" : "top-up";
     const margin = clamp((sku.mrp - unit) / unit, 0, 0.5);
     const priority = round(
       (urgency === "critical" ? 10 : urgency === "soon" ? 6 : 2) +
@@ -108,7 +111,8 @@ export function planReorder(input: PlanInput): ReorderPlan {
 
     const why: string[] = [];
     if (st.stock <= 0.5) why.push("out of stock");
-    else why.push(`~${Math.round(st.stock)} left, ${st.days_cover.toFixed(1)} days of cover`);
+    else why.push(`~${Math.round(st.stock)} left, ${daysCover.toFixed(1)} days of cover`);
+    if (atRiskUnits > 0) why.push(`${atRiskUnits} of those may expire unsold`);
     if (lead > 0) why.push(`next ${dist?.name.split(" (")[0] ?? "supply"} visit in ${lead}d`);
     if (fc.festival) why.push(`${fc.festival} demand ×${fc.peak_mult}`);
     if (st.stockouts_30d) why.push(`ran out ${st.stockouts_30d}× in 30 days`);
@@ -126,7 +130,7 @@ export function planReorder(input: PlanInput): ReorderPlan {
       distributor_name: dist?.name ?? "Wholesale market",
       priority,
       urgency,
-      days_cover: st.days_cover,
+      days_cover: daysCover,
       forecast_units: fc.units,
       festival: fc.festival,
       reason: why.join("; "),
@@ -185,7 +189,9 @@ export function planReorder(input: PlanInput): ReorderPlan {
 
   return {
     available_budget: Math.round(input.availableBudget),
-    total: lines.reduce((s, l) => s + l.line_total, 0),
+    // Same rounding as an order's total (orderTotal), so "Draft suggested order · ₹X" matches the drafts it makes.
+    // Each line was costed rounded up, so this can never exceed the budget.
+    total: Math.round(lines.reduce((s, l) => s + l.qty * l.unit_cost, 0)),
     lines,
     deferred,
     held_back,

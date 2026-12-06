@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { ensureSeeded, getStore } from "@/lib/db";
+import { rateLimited } from "@/lib/rate-limit";
 import { handleInbound } from "@/lib/inbound";
 import { replyText } from "@/lib/wa-reply";
 import { downloadMedia, fromWhatsApp, markInbound, sendReply, sendWhatsApp, twilioConfigured, twiml, validTwilioSignature } from "@/lib/whatsapp";
@@ -37,9 +38,11 @@ export async function POST(req: Request) {
   // A tapped button or list row arrives with its id, which is a command ("ACCEPT 7631").
   const text = params.ButtonPayload || params.ListId || params.Body || "";
 
-  // "LINK 123456": prove this number belongs to the shop that issued the code.
-  const link = (params.Body ?? "").match(/^\s*link\s+(\d{6})\s*$/i);
+  // "LINK 12345678": prove this number belongs to the shop that issued the code.
+  const link = (params.Body ?? "").match(/^\s*link\s+(\d{6,8})\s*$/i);
   if (link && phone) {
+    // Cap guesses per number (Telegram does the same per chat).
+    if (rateLimited(`wa-link:${phone}`, 5, 15 * 60_000)) return twiml("Too many link attempts. Please wait 15 minutes and try again.");
     const target = await store.findShopByLinkCode(link[1]);
     if (!target || !target.link_code_expires || Date.parse(target.link_code_expires) < Date.now()) {
       return twiml("That code has expired or is wrong. Get a new one from Settings in the app.");
@@ -51,6 +54,8 @@ export async function POST(req: Request) {
   }
   let shop = phone ? await store.findShopByPhone(phone) : null;
   const verifiedOwner = !!shop;
+  // Remember the window on the shop too: the morning cron runs on an instance that never saw this message.
+  if (shop) await store.updateShop(shop.id, { wa_last_inbound: new Date().toISOString() }).catch((e) => console.warn("wa_last_inbound not saved (run migration 0007)", e));
   if (!shop && process.env.WHATSAPP_DEMO_FALLBACK !== "false") {
     // Unknown number: talk to the demo shop (read/update only; approvals need a linked number).
     const demos = (await store.listShops()).filter((s) => s.is_demo);
@@ -71,7 +76,7 @@ export async function POST(req: Request) {
         }
       }
     }
-    return handleInbound(store, shop!, { text, media, verifiedOwner });
+    return handleInbound(store, shop!, { text, media, verifiedOwner, sender: `wa:${phone}` });
   };
 
   // Twilio waits ~15s for a reply. The agent can take longer, so with REST

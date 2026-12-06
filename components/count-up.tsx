@@ -30,9 +30,12 @@ export function CountUp({ value, prefix = "", duration = 700 }: { value: number;
     started.current = true;
     if (!shouldAnimate() || window.matchMedia("(prefers-reduced-motion: reduce)").matches || value === 0) return;
     let raf = 0;
-    const t0 = performance.now();
+    // Start from the first frame's own timestamp: rAF times can be earlier than
+    // performance.now() here, which made progress negative (₹-44 on screen).
+    let t0: number | null = null;
     const tick = (t: number) => {
-      const p = Math.min(1, (t - t0) / duration);
+      t0 ??= t;
+      const p = Math.max(0, Math.min(1, (t - t0) / duration));
       setN(Math.round(value * (1 - Math.pow(1 - p, 4))));
       if (p < 1) raf = requestAnimationFrame(tick);
     };

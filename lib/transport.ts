@@ -3,6 +3,7 @@ import { isNeighbour } from "./cluster";
 import { directionsBetween, type Directions } from "./directions";
 import type { Store } from "./db/store";
 import { GuardrailError } from "./guardrails";
+import { buildSnapshot } from "./snapshot";
 import type { FareBreakdown, MarketDeal, Shop, Sku, TransportBooking, VehicleType } from "./types";
 import { hashString, uid } from "./util";
 
@@ -307,6 +308,14 @@ export async function transportEstimate(store: Store, shopId: string, listingId:
   return view(seller, me, { name: l.name, qty: n, weight: dealWeight(n, sku) }, null, shopId, now, fetchImpl);
 }
 
+/** Adds (or, when cancelled, removes) the buyer's delivery fare on the deal's market order, so it counts against the weekly budget. */
+async function chargeDelivery(store: Store, deal: MarketDeal, amount: number): Promise<void> {
+  if (!deal.order_id) return;
+  const order = await store.getOrder(deal.order_id);
+  if (!order || order.status !== "approved") return;
+  await store.updateOrder(order.id, { total: Math.max(0, order.total + Math.round(amount)) }, "approved");
+}
+
 /** Books a vehicle for an accepted deal. Either shop can book; whoever books pays the fare. */
 export async function bookTransport(
   store: Store,
@@ -329,6 +338,16 @@ export async function bookTransport(
   const fare = fareFor(v, route.distance_km, loadingHelp);
   if (input.expected_total !== undefined && Math.round(input.expected_total) !== fare.total) {
     throw new GuardrailError(`The fare changed to ₹${fare.total} (route is now ${route.distance_km} km). Check the new price and book again.`, "bad_transition");
+  }
+
+  // The buyer pays for its own delivery out of the weekly budget, so it has to fit and it gets counted
+  // (added to the market order). A seller who offers to deliver pays outside the buyer's budget.
+  const buyerBooks = shopId === deal.buyer_shop_id;
+  if (buyerBooks) {
+    const snap = await buildSnapshot(store, shopId, now);
+    if (snap && fare.total > snap.budget.available) {
+      throw new GuardrailError(`The ₹${fare.total} fare is more than the ₹${snap.budget.available.toLocaleString("en-IN")} left in this week's budget`, "over_budget");
+    }
   }
 
   const res = await provider.book(
@@ -361,6 +380,7 @@ export async function bookTransport(
     await provider.cancel(booking.provider_ref);
     throw new GuardrailError("The other shop just booked a vehicle for this deal", "bad_transition");
   }
+  if (buyerBooks) await chargeDelivery(store, deal, booking.fare.total);
   return booking;
 }
 
@@ -375,5 +395,6 @@ export async function cancelTransport(store: Store, shopId: string, dealId: stri
   const cancelled: TransportBooking = { ...b, status: "cancelled", cancelled_at: now.toISOString() };
   if (!(await store.setDealTransport(deal.id, cancelled, b.id))) throw new GuardrailError("This booking just changed. Reload and try again.", "bad_transition");
   await provider.cancel(b.provider_ref);
+  if (b.booked_by_shop_id === deal.buyer_shop_id) await chargeDelivery(store, deal, -b.fare.total);
   return cancelled;
 }

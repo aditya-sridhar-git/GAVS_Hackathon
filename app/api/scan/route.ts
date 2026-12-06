@@ -55,13 +55,15 @@ export async function POST(req: Request) {
       let warning: string | null = null;
       const atRisk = row?.risks.reduce((x, r) => x + r.units_at_risk, 0) ?? 0;
       if (atRisk > 0) warning = `${atRisk} units already on the shelf may expire unsold`;
-      else if (row && row.status === "slow") warning = `Slow mover: about ${Math.round(row.stats.days_cover)} days of stock already`;
+      else if (row && row.status === "slow")
+        warning = Number.isFinite(row.stats.days_cover) ? `Slow mover: about ${Math.round(row.stats.days_cover)} days of stock already` : "Slow mover: no sales seen recently";
       if (l.expiry_date && row) {
         const sellDays = row.stats.velocity > 0 ? (l.qty + row.stats.stock) / row.stats.velocity : Infinity;
         const daysLeft = (Date.parse(l.expiry_date) - Date.now()) / 86_400_000;
         if (sellDays > daysLeft) warning = `At the current pace this won't all sell before ${l.expiry_date}`;
       }
-      return { ...l, warning };
+      // Stock on hand, so the review screen can warn when a sale bill takes off more than we think is there.
+      return { ...l, warning, stock_now: row ? Math.round(row.stats.stock) : 0 };
     });
 
     const shelf = doc.shelf_counts.map((c) => {

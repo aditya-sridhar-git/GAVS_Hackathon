@@ -5,22 +5,37 @@ import { readDocument, reviewLines } from "./ai/read-document";
 import type { Store } from "./db/store";
 import { GuardrailError } from "./guardrails";
 import { commitBill, recordCredit, recordStockEvents } from "./ingest";
+import { normalizeName, similarity } from "./sku-match";
 import { notifyDeal, notifyTransport } from "./market-notify";
 import { decideOrder } from "./orders";
 import { buildSnapshot } from "./snapshot";
 import type { Shop } from "./types";
-import { inr, istDate } from "./util";
+import { inr, istDate, round } from "./util";
+import { rateLimited } from "./rate-limit";
 import { parseCommand, runCommand } from "./wa-commands";
 import type { WaReply } from "./wa-reply";
 
-const YES = /^\s*(yes|y|haan|haa|ha|han|ok|okay|approve|approved|हाँ|हां|ಹೌದು|ஆம்)\b/i;
-const NO = /^\s*(no|n|nahi|nahin|nako|cancel|reject|नहीं|ಬೇಡ|வேண்டாம்)\b/i;
+// Approvals spend money, so only a reply that is *just* the keyword counts (or a tapped YES/NO
+// button, which sends exactly that). "Haan Maggi khatam" or "ok thanks" is a normal message for
+// the agent, never an approval of every draft.
+const END = String.raw`\s*[.!🙏👍✅❌]*\s*$`;
+const YES = new RegExp(String.raw`^\s*(yes|y|haan|haa|ha|han|ok|okay|approve|approved|हाँ|हां|ಹೌದು|ஆம்)` + END, "iu");
+const NO = new RegExp(String.raw`^\s*(no|n|nahi|nahin|nako|cancel|reject|नहीं|ಬೇಡ|வேண்டாம்)` + END, "iu");
 
 export interface Inbound {
   text: string;
   media: { base64: string; mimeType: string }[];
   /** True only when the sender's number is this shop's registered owner number. */
   verifiedOwner: boolean;
+  /** Who sent it ("wa:+91…" or "tg:<chat id>"), for per-sender limits on AI use. */
+  sender?: string;
+}
+
+/** AI (agent and photo reading) is the costly part: cap it per sender, tighter for strangers on the demo. */
+function aiLimited(msg: Inbound): boolean {
+  const who = msg.sender ?? "unknown";
+  if (msg.verifiedOwner) return rateLimited(`bot-ai:${who}`, 20, 60_000);
+  return rateLimited(`bot-ai:${who}`, 6, 60_000) || rateLimited(`bot-ai-day:${who}`, 60, 24 * 60 * 60_000);
 }
 
 /** Handles one WhatsApp or Telegram message (typed, or a button/list tap) and returns the reply. */
@@ -71,9 +86,21 @@ export async function handleInbound(store: Store, shop: Shop, msg: Inbound): Pro
     }
   }
 
+  if (aiLimited(msg)) {
+    return { text: hi ? "Bahut saare message aa gaye. Ek minute baad phir likhein." : "That's a lot of messages. Please wait a minute and try again." };
+  }
+
   // 2) Photos: bill, khata page or shelf.
   const images = msg.media.filter((m) => m.mimeType.startsWith("image/"));
   if (images.length && geminiConfigured()) {
+    // Strangers talking to the demo shop can look, not change its records.
+    if (!msg.verifiedOwner) {
+      return {
+        text: hi
+          ? "Photo se bill/khata save karne ke liye Settings mein apna WhatsApp ya Telegram jodein."
+          : "To save bills or khata from photos, link this WhatsApp number or Telegram chat in Settings.",
+      };
+    }
     const replies: string[] = [];
     for (const img of images.slice(0, 3)) replies.push(await ingestPhoto(store, shop, img, msg.text));
     return { text: replies.join("\n\n") };
@@ -81,11 +108,30 @@ export async function handleInbound(store: Store, shop: Shop, msg: Inbound): Pro
 
   // 3) Everything else (text, voice notes) goes to the agent.
   const audio = msg.media.filter((m) => m.mimeType.startsWith("audio/"));
-  const out = await runAgent({ store, shopId: shop.id, channel: "whatsapp", message: msg.text, media: audio });
+  const out = await runAgent({ store, shopId: shop.id, channel: "whatsapp", message: msg.text, media: audio, readOnly: !msg.verifiedOwner });
   // The AI never acts on the market itself; what it found comes back as buttons for the owner to tap.
   const actions = out.actions ?? [];
   if (actions.length > 3) return { text: out.text, list: { button: hi ? "Chunein" : "Choose", rows: actions.slice(0, 10) } };
   return actions.length ? { text: out.text, buttons: actions } : { text: out.text };
+}
+
+/** A bill saved in the last week with the same date, a matching supplier name and the same total. */
+export async function recentSameBill(
+  store: Store,
+  shopId: string,
+  distributor: string,
+  billDate: string,
+  lines: { qty: number; unit_cost: number | null; sku_id: string | null }[],
+) {
+  const total = Math.round(lines.reduce((s, l) => s + Math.round(l.qty) * (l.unit_cost ?? 0), 0));
+  if (!total) return null;
+  const since = Date.now() - 7 * 86_400_000;
+  const name = normalizeName(distributor || "Unknown supplier");
+  return (
+    (await store.listBills(shopId)).find(
+      (b) => Date.parse(b.created_at) >= since && b.bill_date === billDate && Math.abs(b.total - total) <= 1 && similarity(name, normalizeName(b.distributor_name)) >= 0.5,
+    ) ?? null
+  );
 }
 
 async function ingestPhoto(store: Store, shop: Shop, img: { base64: string; mimeType: string }, caption: string): Promise<string> {
@@ -98,6 +144,15 @@ async function ingestPhoto(store: Store, shop: Shop, img: { base64: string; mime
     const lines = reviewLines(doc, snap.matcher, snap.skuMap);
     const sure = lines.filter((l) => l.confident && l.sku_id);
     const unsure = lines.filter((l) => !(l.confident && l.sku_id));
+    // A resent photo (e.g. after a delivery failure) must not add the stock twice.
+    // Same per-unit cost rule as commitBill, so the totals compare like for like.
+    const costed = sure.map((l) => ({ ...l, unit_cost: l.unit_cost && l.unit_cost > 0 ? round(l.unit_cost) : (snap.skuMap.get(l.sku_id!)?.cost ?? 0) }));
+    const dup = await recentSameBill(store, shop.id, doc.distributor_name ?? "", doc.bill_date ?? istDate(), costed);
+    if (dup) {
+      return shop.language === "hi"
+        ? `🧾 Yeh bill (${dup.distributor_name}, ${dup.bill_date}, ${inr(dup.total)}) pehle hi save ho chuka hai. Naya bill hai to Scan screen se jodein.`
+        : `🧾 This bill (${dup.distributor_name}, ${dup.bill_date}, ${inr(dup.total)}) is already saved. If it's a different bill, add it from the Scan screen.`;
+    }
     const res = await commitBill(store, shop.id, {
       distributor_name: doc.distributor_name ?? "Unknown supplier",
       bill_date: doc.bill_date,

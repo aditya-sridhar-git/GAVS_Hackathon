@@ -103,13 +103,24 @@ describe("reorder planner", () => {
       if (plan.lines.length > 1) expect(plan.lines[0].priority).toBeGreaterThanOrEqual(plan.lines[plan.lines.length - 1].priority);
     }
   });
-  it("holds back items with stock at risk of expiry", () => {
+  const riskOf = (sku_id: string, units: number, days: number) =>
+    new Map([[sku_id, [{ batch_id: "b", sku_id, expiry_date: "2026-11-25", days_to_expiry: days, units_left: units, units_at_risk: units, value_at_risk: units * 100, expired: false }]]]);
+  const statOf = (sku_id: string, velocity: number, stock: number) =>
+    new Map([[sku_id, { sku_id, velocity, stock, days_cover: stock / velocity, last_purchase: null, stockouts_30d: 0, observations: 3, confidence: "high" as const }]]);
+  it("holds back items whose sellable stock still covers demand", () => {
     const sku = skuMap.get("horlicks-500g")!;
-    const stats = new Map([[sku.id, { sku_id: sku.id, velocity: 0.5, stock: 0, days_cover: 0, last_purchase: null, stockouts_30d: 0, observations: 3, confidence: "high" as const }]]);
-    const risks = new Map([[sku.id, [{ batch_id: "b", sku_id: sku.id, expiry_date: "2026-11-25", days_to_expiry: 7, units_left: 10, units_at_risk: 6, value_at_risk: 1500, expired: false }]]]);
-    const plan = planReorder({ skus: [sku], stats, risks, distributorFor: () => null, lastCost: new Map(), pendingQty: new Map(), festivals: [], now: NOW, availableBudget: 10000 });
+    const plan = planReorder({ skus: [sku], stats: statOf(sku.id, 0.5, 40), risks: riskOf(sku.id, 6, 7), distributorFor: () => null, lastCost: new Map(), pendingQty: new Map(), festivals: [], now: NOW, availableBudget: 10000 });
     expect(plan.lines).toHaveLength(0);
     expect(plan.held_back[0].sku_id).toBe(sku.id);
+  });
+  it("still reorders a low item when only a few units are about to expire", () => {
+    const sku = skuMap.get("horlicks-500g")!;
+    // 3 left, 1 expires tomorrow unsold: only 2 can be sold, about a day of cover.
+    const plan = planReorder({ skus: [sku], stats: statOf(sku.id, 2, 3), risks: riskOf(sku.id, 1, 1), distributorFor: () => null, lastCost: new Map(), pendingQty: new Map(), festivals: [], now: NOW, availableBudget: 10000 });
+    expect(plan.held_back).toHaveLength(0);
+    expect(plan.lines[0].sku_id).toBe(sku.id);
+    expect(plan.lines[0].urgency).toBe("critical");
+    expect(plan.lines[0].reason).toContain("may expire unsold");
   });
 });
 
@@ -210,5 +221,121 @@ describe("recordStockEvents with a stale sku_id", () => {
     expect(res[0].matched).toBeNull();
     const res2 = await recordStockEvents(store, "s", [{ name: "Maggi masala noodles 70g", type: "sale", qty: 3 }], "web", NOW);
     expect(res2[0].matched?.sku_id).toBe("maggi-70g");
+  });
+});
+
+describe("snapshot", () => {
+  it("is_empty is false once any khata entry exists, even with no bills", async () => {
+    const store = new MemoryStore();
+    await store.resetDemo(generateSeed());
+    const shop = { ...(await store.listShops())[0], id: "shop-fresh", is_demo: false };
+    await store.createShop(shop, []);
+    expect((await buildSnapshot(store, shop.id, new Date(NOW)))!.is_empty).toBe(true);
+    await store.addCredit([{ id: "c1", shop_id: shop.id, customer: "Ramesh", amount: 500, ts: new Date(NOW).toISOString(), source: "web" }]);
+    const snap = (await buildSnapshot(store, shop.id, new Date(NOW)))!;
+    expect(snap.inventory).toHaveLength(0);
+    expect(snap.is_empty).toBe(false);
+  });
+});
+
+describe("recordStockEvents", () => {
+  it("refuses counts and write-offs without a number instead of zeroing the shelf", async () => {
+    const { recordStockEvents } = await import("@/lib/ingest");
+    const store = new MemoryStore();
+    await store.resetDemo(generateSeed());
+    const shopId = (await store.listShops())[0].id;
+    const before = (await store.listEvents(shopId)).length;
+    const res = await recordStockEvents(store, shopId, [
+      { name: "Tata Salt", sku_id: "tata-salt-1kg", type: "level" },
+      { name: "Tata Salt", sku_id: "tata-salt-1kg", type: "writeoff", qty: 0.2 },
+      { name: "Tata Salt", sku_id: "tata-salt-1kg", type: "stockout" },
+      { name: "Tata Salt", sku_id: "tata-salt-1kg", type: "level", qty: 0 },
+    ], "web");
+    expect(res.map((r) => r.problem ?? "ok")).toEqual(["missing_qty", "zero_qty", "ok", "ok"]);
+    expect((await store.listEvents(shopId)).length).toBe(before + 2);
+  });
+});
+
+describe("commitBill", () => {
+  const setup = async () => {
+    const store = new MemoryStore();
+    await store.resetDemo(generateSeed());
+    return { store, shopId: (await store.listShops())[0].id };
+  };
+  it("rejects a bill with nothing to add and creates no supplier", async () => {
+    const { commitBill } = await import("@/lib/ingest");
+    const { store, shopId } = await setup();
+    const dists = (await store.listDistributors(shopId)).length;
+    await expect(commitBill(store, shopId, { distributor_name: "", lines: [] })).rejects.toThrow(GuardrailError);
+    await expect(commitBill(store, shopId, { distributor_name: "X", lines: [{ raw_name: "a", sku_id: "tata-salt-1kg", qty: 0, unit_cost: 1 }] })).rejects.toThrow(GuardrailError);
+    expect((await store.listDistributors(shopId)).length).toBe(dists);
+  });
+  it("dates stock on the bill date, not the scan date, and never in the future", async () => {
+    const { commitBill } = await import("@/lib/ingest");
+    const { store, shopId } = await setup();
+    const now = new Date("2026-12-05T10:00:00+05:30");
+    const line = { raw_name: "salt", sku_id: "tata-salt-1kg", qty: 5, unit_cost: 22 };
+    const r1 = await commitBill(store, shopId, { distributor_name: "Sri Ganesh", bill_date: "2026-12-01", lines: [line] }, now);
+    const r2 = await commitBill(store, shopId, { distributor_name: "Sri Ganesh", bill_date: "2099-01-01", lines: [line] }, now);
+    const batches = await store.listBatches(shopId);
+    expect(batches.find((b) => b.bill_id === r1.bill_id)!.purchased_at).toBe(new Date("2026-12-01T12:00:00+05:30").toISOString());
+    expect(batches.find((b) => b.bill_id === r2.bill_id)!.purchased_at).toBe(now.toISOString());
+  });
+  it("gives new items their category's shelf life", async () => {
+    const { commitBill } = await import("@/lib/ingest");
+    const { store, shopId } = await setup();
+    await commitBill(store, shopId, { distributor_name: "Milk agent", lines: [{ raw_name: "HERITAGE CURD 200", sku_id: null, new_item: { name: "Heritage Curd 200g", category: "dairy" }, qty: 10, unit_cost: 20 }] });
+    const sku = (await store.listCustomSkus(shopId)).find((s) => s.name === "Heritage Curd 200g")!;
+    expect(sku.shelf_life_days).toBeLessThan(30);
+  });
+});
+
+describe("orders: merging, in transit, concurrency", () => {
+  const fresh = async () => {
+    const store = new MemoryStore();
+    await store.resetDemo(generateSeed());
+    const shop = (await store.listShops()).find((s) => s.is_demo)!;
+    return { store, shop };
+  };
+  it("adds to the waiting draft for the same supplier instead of making a second one", async () => {
+    const { store, shop } = await fresh();
+    const snap = (await buildSnapshot(store, shop.id))!;
+    const a = await createDraftOrders(store, snap, "owner", { items: [{ sku_id: "tata-salt-1kg", qty: 2 }] });
+    const b = await createDraftOrders(store, (await buildSnapshot(store, shop.id))!, "owner", { items: [{ sku_id: "tata-salt-1kg", qty: 3 }, { sku_id: "tata-salt-1kg", qty: 1 }] });
+    expect(b[0].id).toBe(a[0].id);
+    const pending = (await store.listOrders(shop.id)).filter((o) => o.status === "pending_approval");
+    expect(pending).toHaveLength(1);
+    expect(pending[0].items).toEqual([expect.objectContaining({ sku_id: "tata-salt-1kg", qty: 6 })]);
+  });
+  it("keeps an approved order in transit until a bill for the item arrives", async () => {
+    const { store, shop } = await fresh();
+    const later = new Date(Date.now() + 5 * 86_400_000);
+    // Pick something the planner wants five days from now, so the test isn't vacuous.
+    const line = (await buildSnapshot(store, shop.id, later))!.plan.lines[0];
+    expect(line).toBeDefined();
+    const wanted = async () => (await buildSnapshot(store, shop.id, later))!.plan.lines.find((l) => l.sku_id === line.sku_id)?.qty ?? 0;
+    const [o] = await createDraftOrders(store, (await buildSnapshot(store, shop.id))!, "owner", { items: [{ sku_id: line.sku_id, qty: line.qty }] });
+    await decideOrder(store, shop.id, o.id, "approve", "owner");
+    // 5 days after approval with no bill scanned: still on its way, so not ordered again (the old 3-day window re-ordered it).
+    expect(await wanted()).toBeLessThan(line.qty);
+  });
+  it("two approvals racing can't both pass the budget", async () => {
+    const { store, shop } = await fresh();
+    await store.updateShop(shop.id, { cash_budget: 3000 });
+    const snap = (await buildSnapshot(store, shop.id))!;
+    const half = Math.floor(snap.budget.available / 2 / 22) - 1;
+    // Two separate suppliers' drafts that each fit, but not both after a budget cut.
+    const [a] = await createDraftOrders(store, snap, "owner", { items: [{ sku_id: "tata-salt-1kg", qty: half }] });
+    const b: Order = { ...a, id: "ord-race", distributor_id: "other", items: a.items.map((i) => ({ ...i })), created_at: new Date().toISOString() };
+    await store.addOrder(b);
+    // Find a weekly budget where one order fits and two don't (the khata reserve depends on it).
+    const credit = await store.listCredit(shop.id);
+    let cash = a.total;
+    while (budgetView({ ...shop, cash_budget: cash }, credit, []).available < Math.ceil(a.total * 1.5)) cash += 50;
+    await store.updateShop(shop.id, { cash_budget: cash });
+    const results = await Promise.allSettled([decideOrder(store, shop.id, a.id, "approve", "owner"), decideOrder(store, shop.id, b.id, "approve", "owner")]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const approved = (await store.listOrders(shop.id)).filter((o) => o.status === "approved");
+    expect(approved).toHaveLength(1);
   });
 });

@@ -5,6 +5,7 @@ import { errorResponse } from "@/lib/http";
 import { notifyDeal } from "@/lib/market-notify";
 import { decideDeal } from "@/lib/marketplace";
 import { shopOr401 } from "@/lib/session";
+import type { MarketDeal } from "@/lib/types";
 
 const Body = z.object({ action: z.enum(["accept", "decline", "cancel"]) });
 
@@ -16,8 +17,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const { id } = await params;
     const { action } = Body.parse(await req.json());
     const store = getStore();
-    const deal = await decideDeal(store, s.shop.id, id, action);
+    const autoDeclined: MarketDeal[] = [];
+    const deal = await decideDeal(store, s.shop.id, id, action, new Date(), (d) => autoDeclined.push(d));
     if (action !== "cancel") after(() => notifyDeal(store, deal, action === "accept" ? "accepted" : "declined"));
+    // Requests this accept pushed out (not enough left) hear about it too.
+    for (const d of autoDeclined) after(() => notifyDeal(store, d, "declined"));
     return Response.json({ deal });
   } catch (e) {
     return errorResponse(e);

@@ -6,7 +6,7 @@ import type { MarketDeal, Shop } from "@/lib/types";
 
 const shop = (id: string, lat: number | null, lng: number | null): Shop => ({
   id, name: `Shop ${id}`, owner_name: "O", owner_phone: null, locality: "Koramangala", pincode: "560095", region: "south", cluster_id: "c",
-  cash_budget: 1, language: "en", open_to_joint_orders: true, lat, lng, market_radius_km: 3, is_demo: true, link_code: null, link_code_expires: null, created_at: "",
+  cash_budget: 20000, language: "en", open_to_joint_orders: true, lat, lng, market_radius_km: 3, is_demo: true, link_code: null, link_code_expires: null, created_at: "",
 });
 
 const deal = (over: Partial<MarketDeal> = {}): MarketDeal => ({
@@ -154,5 +154,29 @@ describe("booking", () => {
     const store = await setup(deal({ status: "requested" }));
     expect((await transportFor(store, "a", "deal-1", now, noRoute)).note).toMatch(/^Accept this request/);
     expect((await transportFor(store, "b", "deal-1", now, noRoute)).note).toMatch(/once the seller accepts/);
+  });
+});
+
+describe("delivery fare and the buyer's budget", () => {
+  const order = { id: "o", shop_id: "b", distributor_id: null, distributor_name: "Neighbour: Shop a", status: "approved" as const, total: 2500, items: [], created_by: "owner" as const, note: "market:deal-1", joint_group_id: null, created_at: "", decided_at: new Date().toISOString() };
+  it("adds a buyer-booked fare to the market order and removes it on cancel", async () => {
+    const store = await setup();
+    await store.addOrder(order);
+    const v = await transportFor(store, "b", "deal-1", new Date(), noRoute);
+    const fare = v.vehicles.find((x) => x.recommended)!.fare.total;
+    const b = await bookTransport(store, "b", "deal-1", { vehicle: v.vehicles.find((x) => x.recommended)!.type, loading_help: false, expected_total: fare }, new Date(), undefined, noRoute);
+    expect((await store.getOrder("o"))!.total).toBe(2500 + b.fare.total);
+    await cancelTransport(store, "b", "deal-1");
+    expect((await store.getOrder("o"))!.total).toBe(2500);
+  });
+  it("refuses a buyer booking that doesn't fit the budget; a seller booking isn't charged to the buyer", async () => {
+    const store = await setup();
+    await store.addOrder(order);
+    await store.updateShop("b", { cash_budget: 2600 });
+    const v = await transportFor(store, "b", "deal-1", new Date(), noRoute);
+    const rec = v.vehicles.find((x) => x.recommended)!;
+    await expect(bookTransport(store, "b", "deal-1", { vehicle: rec.type, loading_help: false, expected_total: rec.fare.total }, new Date(), undefined, noRoute)).rejects.toMatchObject({ code: "over_budget" });
+    await bookTransport(store, "a", "deal-1", { vehicle: rec.type, loading_help: false, expected_total: rec.fare.total }, new Date(), undefined, noRoute);
+    expect((await store.getOrder("o"))!.total).toBe(2500);
   });
 });

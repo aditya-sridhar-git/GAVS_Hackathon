@@ -8,5 +8,5 @@ export default async function ChatPage() {
     shop.language === "hi"
       ? ["Aaj kya order karun?", "Kya expire hone wala hai?", "Maggi khatam ho gaya", "Parle-G 20 bacha hai", "Festival ke liye kya mangau?", "Padosi dukaan ke saath order?"]
       : ["What should I order today?", "What's about to expire?", "Maggi is finished", "20 Parle-G left", "What do I need for the festival?", "Can I order with neighbours?"];
-  return <Chat suggestions={suggestions} aiEnabled={geminiConfigured()} />;
+  return <Chat suggestions={suggestions} aiEnabled={geminiConfigured()} shopId={shop.id} />;
 }

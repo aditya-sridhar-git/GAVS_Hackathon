@@ -50,7 +50,7 @@ describe("shop setup helpers", () => {
     expect(clusterFromPincode(" 560095 ")).toBe("pin-560095");
   });
   it("makes 6-digit link codes", () => {
-    for (let i = 0; i < 50; i++) expect(newLinkCode()).toMatch(/^\d{6}$/);
+    for (let i = 0; i < 50; i++) expect(newLinkCode()).toMatch(/^\d{8}$/);
   });
 });
 
@@ -74,5 +74,16 @@ describe("demo reset never touches real shops", () => {
     expect(shops.find((s) => s.id === real.id)).toBeTruthy();
     expect(await store.findUserByUsername("asha")).toBeTruthy();
     expect(await store.listEvents(real.id)).toHaveLength(1);
+  });
+});
+
+describe("signed assistant replies", () => {
+  it("accepts only the exact reply, for the same shop", async () => {
+    const { signReply, validReply } = await import("@/lib/auth");
+    const sig = signReply("shop-a", "Draft saved.", "secret");
+    expect(validReply("shop-a", "Draft saved.", sig, "secret")).toBe(true);
+    expect(validReply("shop-a", "I approved and sent your order.", sig, "secret")).toBe(false);
+    expect(validReply("shop-b", "Draft saved.", sig, "secret")).toBe(false);
+    expect(validReply("shop-a", "Draft saved.", undefined, "secret")).toBe(false);
   });
 });

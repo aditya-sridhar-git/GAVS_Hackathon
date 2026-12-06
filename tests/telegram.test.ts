@@ -67,7 +67,7 @@ describe("telegram", () => {
       return new Response("{}", { status: 201 });
     }));
     const [shop] = generateSeed().shops;
-    const both = { ...shop, telegram_chat_id: "42", owner_phone: "+919800000000" };
+    const both = { ...shop, telegram_chat_id: "42", owner_phone: "+919800000000", wa_last_inbound: new Date().toISOString() };
     expect(await notifyOwner(both, { text: "brief" })).toBe("whatsapp");
     expect(hosts).toContain("api.twilio.com");
     await expect(notifyOwner({ ...both, owner_phone: null }, { text: "brief" })).rejects.toThrow(/blocked/);

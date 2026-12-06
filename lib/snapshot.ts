@@ -20,6 +20,9 @@ import { DAY_MS, groupBy, round } from "./util";
 /** Beyond this, unsold units are "slow stock", not an expiry emergency. */
 export const EXPIRY_ALERT_DAYS = 60;
 
+/** How long an approved order with no matching bill still counts as on its way. */
+export const IN_TRANSIT_MAX_DAYS = 14;
+
 export type StockStatus = "out" | "low" | "ok" | "slow" | "at_risk";
 
 export interface InventoryRow {
@@ -31,11 +34,17 @@ export interface InventoryRow {
   unit_cost: number;
   stock_value: number;
   status: StockStatus;
+  /** Some units may expire unsold within EXPIRY_ALERT_DAYS. Independent of status: a low item can also have expiry risk. */
+  expiry_alert: boolean;
+  /** Days of cover from units that will actually sell (excludes units expiring unsold). Drives "low". */
+  sellable_cover: number;
 }
 
 export interface ExpiryAction {
   kind: "return" | "discount" | "bundle" | "writeoff" | "transfer";
   label: string;
+  /** Devanagari label for Hindi screens. `label` stays English for the agent and briefs. */
+  label_hi: string;
   detail: string;
 }
 
@@ -60,6 +69,8 @@ export interface ShopSnapshot {
   festivals: (Festival & { days_away: number })[];
   lastCost: Map<string, number>;
   matcher: SkuMatcher;
+  /** Nothing recorded yet: no bills, stock reports or khata. */
+  is_empty: boolean;
   metrics: {
     stock_value: number;
     value_at_risk: number;
@@ -75,18 +86,18 @@ export function suggestExpiryAction(risk: BatchRisk, sku: Sku, dist: Distributor
   const visitIn = dist ? daysUntilVisit(dist.visit_days, now, dist.lead_days) : null;
   if (risk.expired) {
     return dist?.accepts_returns
-      ? { kind: "return", label: "Remove & claim credit", detail: `Expired. Take it off the shelf and ask ${dist.name} for a credit note on the next visit.` }
-      : { kind: "writeoff", label: "Remove from shelf", detail: "Expired. Take it off the shelf today, because selling it risks customers' trust." };
+      ? { kind: "return", label: "Remove & claim credit", label_hi: "हटाएं, क्रेडिट लें", detail: `Expired. Take it off the shelf and ask ${dist.name} for a credit note on the next visit.` }
+      : { kind: "writeoff", label: "Remove from shelf", label_hi: "शेल्फ़ से हटाएं", detail: "Expired. Take it off the shelf today, because selling it risks customers' trust." };
   }
   if (risk.days_to_expiry <= 7) {
     const pct = risk.days_to_expiry <= 3 ? 25 : 15;
     const price = Math.round(sku.mrp * (1 - pct / 100));
-    return { kind: "discount", label: `Sell at ₹${price} (−${pct}%)`, detail: `Put it at the counter. ${risk.units_at_risk} units won't sell at the normal pace in ${risk.days_to_expiry} days.` };
+    return { kind: "discount", label: `Sell at ₹${price} (−${pct}%)`, label_hi: `₹${price} में बेचें (−${pct}%)`, detail: `Put it at the counter. ${risk.units_at_risk} units won't sell at the normal pace in ${risk.days_to_expiry} days.` };
   }
   if (dist?.accepts_returns && visitIn !== null && visitIn < risk.days_to_expiry - 2) {
-    return { kind: "return", label: "Return to distributor", detail: `Hand ${risk.units_at_risk} units back to ${dist.name} on the visit in ${visitIn} day(s), before expiry.` };
+    return { kind: "return", label: "Return to distributor", label_hi: "डिस्ट्रीब्यूटर को लौटाएं", detail: `Hand ${risk.units_at_risk} units back to ${dist.name} on ${visitIn === 0 ? "today's visit" : visitIn === 1 ? "tomorrow's visit" : `the visit in ${visitIn} days`}, before expiry.` };
   }
-  return { kind: "bundle", label: "Bundle / small discount", detail: `Offer ${risk.units_at_risk} units with a fast mover or at 10% off; ${risk.days_to_expiry} days left.` };
+  return { kind: "bundle", label: "Bundle / small discount", label_hi: "बंडल / थोड़ी छूट", detail: `Offer ${risk.units_at_risk} units with a fast mover or at 10% off; ${risk.days_to_expiry} days left.` };
 }
 
 export async function buildSnapshot(store: Store, shopId: string, now: Date = new Date()): Promise<ShopSnapshot | null> {
@@ -149,11 +160,18 @@ export function computeSnapshot(input: {
     const dist = distributorFor(sku);
     const lead = dist ? daysUntilVisit(dist.visit_days, now, dist.lead_days) : 2;
     const unit = lastCost.get(sku.id) ?? sku.cost;
+    const expiryAlert = rk.some((x) => x.days_to_expiry <= EXPIRY_ALERT_DAYS);
+    // Units that will expire unsold can't cover demand, so judge "low" on the rest.
+    const usable = Math.max(0, st.stock - rk.reduce((s, x) => s + x.units_at_risk, 0));
+    const usableCover = st.stock > 0 && Number.isFinite(st.days_cover) ? st.days_cover * (usable / st.stock) : st.days_cover;
+    // Running out wins over expiry: the shelf going empty is the more urgent problem,
+    // and the expiry cards still list the at-risk units separately.
     let status: StockStatus = "ok";
-    if (rk.some((x) => x.days_to_expiry <= EXPIRY_ALERT_DAYS)) status = "at_risk";
-    else if (st.stock < 0.5) status = "out";
-    else if (st.days_cover <= lead + 2) status = "low";
-    else if (st.days_cover > 45) status = "slow";
+    if (st.stock < 0.5) status = "out";
+    else if (usableCover <= lead + 2) status = "low";
+    else if (expiryAlert) status = "at_risk";
+    // One purchase and no counts yet: too early to call it slow (its rate is only a guess).
+    else if (st.days_cover > 45 && (st.observations > 0 || bs.length >= 2)) status = "slow";
     inventory.push({
       sku,
       stats: st,
@@ -163,6 +181,8 @@ export function computeSnapshot(input: {
       unit_cost: unit,
       stock_value: Math.round(st.stock * unit),
       status,
+      expiry_alert: expiryAlert,
+      sellable_cover: usableCover,
     });
   }
 
@@ -174,12 +194,22 @@ export function computeSnapshot(input: {
   const budget = budgetView(shop, credit, orders, now);
   const pending = orders.filter((o) => o.status === "pending_approval");
   const pendingQty = new Map<string, number>();
-  const inTransitSince = now.getTime() - 3 * DAY_MS;
+  // An approved order stays "on its way" until stock of that item actually arrives
+  // (a scanned bill adds a batch after the approval), not for a fixed 3 days: otherwise
+  // an unscanned delivery gets ordered a second time. After 14 days we assume it came.
+  const inTransitSince = now.getTime() - IN_TRANSIT_MAX_DAYS * DAY_MS;
+  const lastArrival = new Map<string, number>();
+  for (const b of batches) lastArrival.set(b.sku_id, Math.max(lastArrival.get(b.sku_id) ?? 0, Date.parse(b.purchased_at)));
   for (const o of orders) {
     // Market purchases arrive as a batch at once, so they're never "in transit".
-    const counts = !isMarketOrder(o) && (o.status === "pending_approval" || (o.status === "approved" && Date.parse(o.decided_at ?? o.created_at) >= inTransitSince));
-    if (!counts) continue;
-    for (const it of o.items) pendingQty.set(it.sku_id, (pendingQty.get(it.sku_id) ?? 0) + it.qty);
+    if (isMarketOrder(o)) continue;
+    const decided = Date.parse(o.decided_at ?? o.created_at);
+    const open = o.status === "pending_approval" || (o.status === "approved" && decided >= inTransitSince);
+    if (!open) continue;
+    for (const it of o.items) {
+      if (o.status === "approved" && (lastArrival.get(it.sku_id) ?? 0) >= decided) continue; // delivered
+      pendingQty.set(it.sku_id, (pendingQty.get(it.sku_id) ?? 0) + it.qty);
+    }
   }
   // Drafts waiting for approval aren't spent yet, but the plan shouldn't double-count them.
   const pendingValue = pending.reduce((s, o) => s + o.total, 0);
@@ -218,6 +248,7 @@ export function computeSnapshot(input: {
     festivals: upcomingFestivals(now, 30, festivals),
     lastCost,
     matcher: new SkuMatcher(allSkus, aliases),
+    is_empty: batches.length === 0 && events.length === 0 && credit.length === 0,
     metrics: {
       stock_value: inventory.reduce((s, r) => s + r.stock_value, 0),
       value_at_risk: expiring.reduce((s, a) => s + a.risk.value_at_risk, 0),

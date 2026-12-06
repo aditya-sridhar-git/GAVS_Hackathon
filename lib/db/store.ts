@@ -40,12 +40,19 @@ export interface ListingFilter {
 export interface Store {
   readonly kind: "supabase" | "memory";
 
+  /**
+   * First-time demo seeding, safe when several server instances start at once: exactly one
+   * of them seeds ("seeded"); the others get "busy" and should wait for the demo to appear.
+   */
+  seedDemo(data: SeedData): Promise<"seeded" | "busy">;
   listShops(): Promise<Shop[]>;
   getShop(id: string): Promise<Shop | null>;
   findShopByPhone(phone: string): Promise<Shop | null>;
   findShopByLinkCode(code: string): Promise<Shop | null>;
   findShopByTelegram(chatId: string): Promise<Shop | null>;
   createShop(shop: Shop, distributors: Distributor[]): Promise<void>;
+  /** Undo createShop for a brand-new shop (sign-up rollback). Only removes the shop and its distributors. */
+  deleteNewShop(id: string): Promise<void>;
   updateShop(id: string, patch: Partial<Shop>): Promise<void>;
 
   createUser(user: AppUser): Promise<void>;

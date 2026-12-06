@@ -1,9 +1,8 @@
-import { newLinkCode } from "@/lib/auth";
+import { issueLinkCode } from "@/lib/auth";
 import { getStore } from "@/lib/db";
 import { errorResponse } from "@/lib/http";
 import { shopOr401 } from "@/lib/session";
 
-const TTL_MS = 15 * 60_000;
 
 /** Issue a one-time code; the owner sends "LINK <code>" from their WhatsApp to prove the number is theirs. */
 export async function POST() {
@@ -11,10 +10,7 @@ export async function POST() {
   if ("error" in s) return s.error;
   try {
     const store = getStore();
-    let code = newLinkCode();
-    for (let i = 0; i < 5 && (await store.findShopByLinkCode(code)); i++) code = newLinkCode();
-    const expires = new Date(Date.now() + TTL_MS).toISOString();
-    await store.updateShop(s.shop.id, { link_code: code, link_code_expires: expires });
+    const { code, expires } = await issueLinkCode(store, s.shop);
     const from = (process.env.TWILIO_WHATSAPP_FROM ?? "").replace(/^whatsapp:/, "");
     return Response.json({ code, expires, whatsapp_number: from || null, wa_link: from ? `https://wa.me/${from.replace(/\D/g, "")}?text=${encodeURIComponent(`LINK ${code}`)}` : null });
   } catch (e) {

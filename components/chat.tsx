@@ -10,6 +10,18 @@ interface Msg {
   text: string;
   steps?: { tool: string; result: string }[];
   orderIds?: string[];
+  /** Server signature on an assistant reply; history without it is ignored by /api/agent. */
+  sig?: string;
+  /** The exact reply text the signature covers, when what's shown differs (voice "Heard:" line removed). */
+  raw?: string;
+  /** A local error bubble: shown, never sent back to the model as something it said. */
+  error?: boolean;
+}
+
+/** Splits the model's "Heard: …" first line (voice notes) from the rest of the reply. */
+function splitHeard(text: string): { heard: string | null; rest: string } {
+  const m = text.match(/^\s*Heard:\s*(.+?)\s*(?:\n|$)/i);
+  return m ? { heard: m[1].replace(/^["“]|["”]$/g, ""), rest: text.slice(m[0].length).trimStart() } : { heard: null, rest: text };
 }
 
 /** Bold (**x** or *x*) inside a line, as React nodes. Never injects HTML. */
@@ -60,9 +72,30 @@ function blobToBase64(b: Blob): Promise<string> {
   });
 }
 
-export function Chat({ suggestions, aiEnabled }: { suggestions: string[]; aiEnabled: boolean }) {
+export function Chat({ suggestions, aiEnabled, shopId }: { suggestions: string[]; aiEnabled: boolean; shopId: string }) {
+  const storeKey = `dukaan-chat:${shopId}`;
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
+  // Latest typed text, for the voice recorder's stop handler (its closure would see an old value).
+  const inputRef = useRef("");
+  inputRef.current = input;
+
+  // Keep the conversation for this tab session, so leaving the Ask tab doesn't wipe it.
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(storeKey);
+      if (saved) setMsgs(JSON.parse(saved) as Msg[]);
+    } catch {
+      /* storage blocked: start empty */
+    }
+  }, [storeKey]);
+  useEffect(() => {
+    try {
+      if (msgs.length) sessionStorage.setItem(storeKey, JSON.stringify(msgs.slice(-30)));
+    } catch {
+      /* storage full or blocked */
+    }
+  }, [msgs, storeKey]);
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
   const recRef = useRef<MediaRecorder | null>(null);
@@ -75,17 +108,26 @@ export function Chat({ suggestions, aiEnabled }: { suggestions: string[]; aiEnab
 
   async function send(text: string, audio?: { base64: string; mimeType: string }) {
     if (busy || (!text.trim() && !audio)) return;
-    const history = msgs.slice(-8).map((m) => ({ role: m.role, text: m.text }));
+    const history = msgs
+      .filter((m) => !m.error)
+      .slice(-8)
+      .map((m) => ({ role: m.role, text: m.raw ?? m.text, sig: m.sig }));
     setMsgs((m) => [...m, { role: "user", text: audio ? "🎤 Voice note" : text }]);
     setInput("");
     setBusy(true);
     try {
       const res = await fetch("/api/agent", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: text, history, audio }) });
-      const data = await res.json();
+      // A platform timeout returns an HTML page, not JSON: show a plain message instead of a parse error.
+      const data = await res.json().catch(() => ({ error: res.status === 504 ? "That took too long. Please try again." : "Something went wrong. Please try again." }));
       if (!res.ok) throw new Error(data.error ?? "Something went wrong");
-      setMsgs((m) => [...m, { role: "assistant", text: data.text, steps: data.steps, orderIds: data.orderIds }]);
+      const { heard, rest } = audio ? splitHeard(data.text) : { heard: null, rest: data.text };
+      setMsgs((m) => {
+        // For a voice note, keep what the model heard as the user's turn, so later questions have context.
+        const next = heard ? m.map((x, i) => (i === m.length - 1 && x.role === "user" ? { ...x, text: `🎤 ${heard}` } : x)) : m;
+        return [...next, { role: "assistant", text: rest, raw: heard ? data.text : undefined, sig: data.sig, steps: data.steps, orderIds: data.orderIds }];
+      });
     } catch (e) {
-      setMsgs((m) => [...m, { role: "assistant", text: `⚠️ ${(e as Error).message}` }]);
+      setMsgs((m) => [...m, { role: "assistant", text: `⚠️ ${(e as Error).message}`, error: true }]);
     } finally {
       setBusy(false);
     }
@@ -107,7 +149,7 @@ export function Chat({ suggestions, aiEnabled }: { suggestions: string[]; aiEnab
         setRecording(false);
         const blob = new Blob(chunksRef.current, { type: rec.mimeType || "audio/webm" });
         if (blob.size < 1000) return;
-        await send(input, { base64: await blobToBase64(blob), mimeType: (rec.mimeType || "audio/webm").split(";")[0] });
+        await send(inputRef.current, { base64: await blobToBase64(blob), mimeType: (rec.mimeType || "audio/webm").split(";")[0] });
       };
       recRef.current = rec;
       rec.start();

@@ -82,7 +82,10 @@ export function computeSkuStats(
     // Units sold to a neighbour leave the shelf like waste: they don't count as customer demand.
     else if (e.type === "writeoff" || e.type === "transfer_out") tl.push({ t, kind: "waste", qty: e.qty });
   }
-  tl.sort((a, b) => a.t - b.t || (a.kind === "in" ? -1 : 1));
+  // Same instant: stock coming in is applied first, then outflows, then counts (a count
+  // describes the shelf after everything else that happened at that moment).
+  const rank: Record<TimelineItem["kind"], number> = { in: 0, sale: 1, billed: 1, waste: 1, obs: 2 };
+  tl.sort((a, b) => a.t - b.t || rank[a.kind] - rank[b.kind]);
 
   const rates: { rate: number; t: number }[] = [];
   let lastObs: { t: number; qty: number } | null = null;
@@ -207,7 +210,7 @@ export function batchRisks(batches: Batch[], stats: SkuStats, now: Date = new Da
   const dated = batches.filter((b) => b.expiry_date);
   if (!dated.length || stats.stock <= 0) return [];
   // Allocate the estimated stock to the latest-expiring batches first.
-  const byExpiryDesc = [...dated].sort((a, b) => (b.expiry_date! > a.expiry_date! ? 1 : -1));
+  const byExpiryDesc = [...dated].sort((a, b) => b.expiry_date!.localeCompare(a.expiry_date!) || a.id.localeCompare(b.id));
   let remaining = stats.stock;
   const left = new Map<string, number>();
   for (const b of byExpiryDesc) {
@@ -217,7 +220,7 @@ export function batchRisks(batches: Batch[], stats: SkuStats, now: Date = new Da
   }
   const out: BatchRisk[] = [];
   let soldBefore = 0; // units in earlier-expiring batches that sell first
-  for (const b of [...dated].sort((a, b) => (a.expiry_date! > b.expiry_date! ? 1 : -1))) {
+  for (const b of [...dated].sort((a, b) => a.expiry_date!.localeCompare(b.expiry_date!) || a.id.localeCompare(b.id))) {
     const units = left.get(b.id) ?? 0;
     if (units <= 0) continue;
     const dte = daysBetween(now, b.expiry_date!);
@@ -308,6 +311,12 @@ export function upcomingFestivals(now: Date, withinDays: number, festivals: Fest
 }
 
 /** Days until the distributor's next visit (0 = today). */
+/**
+ * Days until stock from this supplier can arrive. On a visit schedule the visit
+ * itself is the delivery (so lead_days, passed as `fallback`, only applies to
+ * suppliers without one), and 0 means today's visit: the 07:00 brief drafts in
+ * time for it.
+ */
 export function daysUntilVisit(visitDays: number[], now: Date, fallback: number): number {
   if (!visitDays.length) return fallback;
   const ist = new Date(now.getTime() + 5.5 * 3600_000);

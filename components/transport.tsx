@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { TransportView, VehicleQuote } from "@/lib/transport";
-import type { FareBreakdown, TransportBooking, VehicleType } from "@/lib/types";
+import { t } from "@/lib/i18n";
+import type { FareBreakdown, Lang, TransportBooking, VehicleType } from "@/lib/types";
 import { cn, inr } from "@/lib/util";
 import { api } from "./actions";
 import { RouteMap } from "./directions";
@@ -32,6 +33,7 @@ export function TransportButton({
   accepted = false,
   booked,
   className,
+  lang: L = "en",
 }: {
   dealId?: string;
   listingId?: string;
@@ -39,6 +41,7 @@ export function TransportButton({
   accepted?: boolean;
   booked?: Booked;
   className?: string;
+  lang?: Lang;
 }) {
   const [open, setOpen] = useState(false);
   const has = booked?.status === "booked";
@@ -46,7 +49,7 @@ export function TransportButton({
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={cn(btn.ghost, "text-xs", has ? "text-good-text" : "text-brand", className)}>
-        <Truck className="h-3.5 w-3.5" /> {has ? `${VEHICLE_LABEL[booked!.vehicle]} booked` : accepted ? "Book a vehicle" : "Transport cost"}
+        <Truck className="h-3.5 w-3.5" /> {has ? t("vehicleBooked", L, { v: VEHICLE_LABEL[booked!.vehicle] }) : t(accepted ? "bookVehicle" : "transportCost", L)}
       </button>
       {open && createPortal(<TransportSheet url={url} bookUrl={dealId ? `/api/market/deals/${encodeURIComponent(dealId)}/transport` : null} onClose={() => setOpen(false)} />, document.body)}
     </>

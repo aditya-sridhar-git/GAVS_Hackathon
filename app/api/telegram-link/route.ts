@@ -1,10 +1,9 @@
-import { newLinkCode } from "@/lib/auth";
+import { issueLinkCode } from "@/lib/auth";
 import { getStore } from "@/lib/db";
 import { errorResponse } from "@/lib/http";
 import { shopOr401 } from "@/lib/session";
 import { getBotUsername, telegramConfigured } from "@/lib/telegram";
 
-const TTL_MS = 15 * 60_000;
 
 /**
  * Issue a one-time code plus a t.me deep link. Opening the link and pressing
@@ -16,10 +15,7 @@ export async function POST() {
   if (!telegramConfigured()) return Response.json({ error: "Telegram isn't set up on this server" }, { status: 503 });
   try {
     const store = getStore();
-    let code = newLinkCode();
-    for (let i = 0; i < 5 && (await store.findShopByLinkCode(code)); i++) code = newLinkCode();
-    const expires = new Date(Date.now() + TTL_MS).toISOString();
-    await store.updateShop(s.shop.id, { link_code: code, link_code_expires: expires });
+    const { code, expires } = await issueLinkCode(store, s.shop);
     const username = await getBotUsername();
     return Response.json({ code, expires, bot_username: username, tg_link: username ? `https://t.me/${username}?start=${code}` : null });
   } catch (e) {

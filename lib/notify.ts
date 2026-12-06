@@ -2,12 +2,13 @@ import "server-only";
 import { sendTelegram, telegramConfigured } from "./telegram";
 import type { Shop } from "./types";
 import type { WaReply } from "./wa-reply";
-import { inSession, sendReply, twilioConfigured } from "./whatsapp";
+import { inSession, notifyTemplateSid, sendReply, sendTemplate, twilioConfigured } from "./whatsapp";
 
 // Messages the app sends on its own (morning brief, market alerts) go to the
 // owner's linked Telegram chat when there is one, otherwise to WhatsApp.
 // Telegram has no 24-hour window, so buttons always go out there; on WhatsApp
-// they only ride along inside the window (else the options are typed commands).
+// they only ride along inside the window. Outside it WhatsApp delivers only an approved
+// template (TWILIO_NOTIFY_TEMPLATE_SID); free text there is accepted by Twilio and then dropped.
 
 export function notifyConfigured(): boolean {
   return telegramConfigured() || twilioConfigured();
@@ -31,7 +32,13 @@ export async function notifyOwner(shop: Shop, reply: WaReply): Promise<"telegram
     }
   }
   if (twilioConfigured() && shop.owner_phone) {
-    await sendReply(shop.owner_phone, reply, { interactive: inSession(shop.owner_phone) });
+    if (inSession(shop.owner_phone, Date.now(), shop.wa_last_inbound)) {
+      await sendReply(shop.owner_phone, reply, { interactive: true });
+    } else if (notifyTemplateSid()) {
+      await sendTemplate(shop.owner_phone, reply.text);
+    } else {
+      throw new Error("Outside WhatsApp's 24-hour window and no TWILIO_NOTIFY_TEMPLATE_SID is set, so WhatsApp would drop this message");
+    }
     return "whatsapp";
   }
   return null;

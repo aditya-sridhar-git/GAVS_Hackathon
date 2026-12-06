@@ -41,16 +41,23 @@ export interface Shop {
   cash_budget: number; // weekly purchase budget set by the owner (₹)
   language: Lang;
   open_to_joint_orders: boolean;
+  /**
+   * Owner agreed to include this shop in the anonymised demand view for distributors (/insights).
+   * Separate from open_to_joint_orders and off by default (supabase/migrations/0006_insights_consent.sql).
+   */
+  share_insights?: boolean;
   /** Shop location, used to find neighbours within `market_radius_km`. Null = fall back to the pincode cluster. */
   lat: number | null;
   lng: number | null;
   market_radius_km: number;
   is_demo: boolean;
-  /** One-time code the owner sends on WhatsApp or Telegram ("LINK 123456") to prove they own the number. */
+  /** One-time code the owner sends on WhatsApp or Telegram ("LINK 12345678") to prove they own the number. */
   link_code: string | null;
   link_code_expires: string | null;
   /** Telegram chat linked to this shop (supabase/migrations/0005_telegram.sql). Optional so older databases keep working. */
   telegram_chat_id?: string | null;
+  /** When the linked owner last messaged on WhatsApp (opens the 24-hour window). Migration 0007. */
+  wa_last_inbound?: string | null;
   created_at: string;
 }
 

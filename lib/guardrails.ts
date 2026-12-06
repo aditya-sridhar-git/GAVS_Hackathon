@@ -63,7 +63,13 @@ export function priceItems(
   lastCost: Map<string, number> = new Map(),
 ): OrderItem[] {
   if (!items.length) throw new GuardrailError("Order has no items", "invalid_item");
-  return items.map((it) => {
+  // The same item twice (e.g. the agent heard it in two phrases) becomes one line with the summed quantity.
+  const merged = new Map<string, (typeof items)[number]>();
+  for (const it of items) {
+    const prev = merged.get(it.sku_id);
+    merged.set(it.sku_id, prev ? { ...prev, qty: Number(prev.qty) + Number(it.qty) } : { ...it });
+  }
+  return [...merged.values()].map((it) => {
     const sku = skus.get(it.sku_id);
     if (!sku) throw new GuardrailError(`Unknown item: ${it.sku_id}`, "invalid_item");
     const qty = Math.round(Number(it.qty));

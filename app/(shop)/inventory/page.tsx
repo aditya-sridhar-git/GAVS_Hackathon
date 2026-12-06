@@ -12,16 +12,18 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     sku_id: r.sku.id,
     name: r.sku.name,
     category: r.sku.category,
-    aliases: r.sku.aliases.slice(0, 4),
+    aliases: r.sku.aliases,
     stock: Math.round(r.stats.stock),
     per_day: r.stats.velocity,
-    days_cover: Number.isFinite(r.stats.days_cover) ? r.stats.days_cover : null,
+    // Sellable cover, so the figure agrees with the Low badge when some units will expire unsold.
+    days_cover: Number.isFinite(r.sellable_cover) ? r.sellable_cover : null,
     status: r.status,
     confidence: r.stats.confidence,
     value: r.stock_value,
     supplier: r.distributor?.name.split(" (")[0] ?? "—",
     next_expiry: r.risks[0]?.expiry_date ?? null,
     at_risk_units: r.risks.reduce((s, x) => s + x.units_at_risk, 0),
+    expiry_alert: r.expiry_alert,
   }));
-  return <InventoryList rows={rows} initialStatus={status ?? "all"} />;
+  return <InventoryList rows={rows} initialStatus={status ?? "all"} lang={shop.language} />;
 }

@@ -1,5 +1,7 @@
 import { AlertTriangle, CheckCircle2, CircleAlert } from "lucide-react";
 import type { BudgetView } from "@/lib/guardrails";
+import { t } from "@/lib/i18n";
+import type { Lang } from "@/lib/types";
 import { cn, inr } from "@/lib/util";
 import { CountUp } from "./count-up";
 
@@ -90,36 +92,46 @@ export const input =
  * Weekly budget: approved spend + khata reserve as filled segments, the rest
  * as remaining track. Legend carries identity; segments animate in.
  */
-export function BudgetMeter({ budget }: { budget: BudgetView }) {
+/**
+ * Weekly budget: approved orders, drafts waiting for approval, the khata reserve, and what's left.
+ * Drafts aren't spent yet, but "left" excludes them so it matches the suggested order.
+ */
+export function BudgetMeter({ budget, pending = 0, lang = "en" }: { budget: BudgetView; pending?: number; lang?: Lang }) {
   const total = Math.max(1, budget.weekly_budget);
   const spent = Math.min(budget.committed_7d, total);
-  const reserve = Math.min(budget.credit_reserve, total - spent);
+  const drafts = Math.min(Math.max(0, pending), budget.available);
+  const reserve = Math.min(budget.credit_reserve, total - spent - drafts);
+  const left = Math.max(0, budget.available - drafts);
   const pct = (n: number) => `${(n / total) * 100}%`;
   return (
     <div>
       <div className="flex items-end justify-between">
         <div>
-          <div className="text-xs text-ink-3">Left this week</div>
+          <div className="text-xs text-ink-3">{t("leftThisWeek", lang)}</div>
           <div className="tabular text-3xl font-semibold tracking-[-0.03em]">
-            <CountUp value={budget.available} prefix="₹" />
+            <CountUp value={left} prefix="₹" />
           </div>
         </div>
-        <div className="tabular pb-1 text-xs text-ink-3">of {inr(budget.weekly_budget)}</div>
+        <div className="tabular pb-1 text-xs text-ink-3">{t("ofBudget", lang, { x: inr(budget.weekly_budget) })}</div>
       </div>
       <div
         className="mt-3 flex h-2.5 w-full gap-[2px] overflow-hidden rounded-full bg-track"
         role="img"
-        aria-label={`Approved ${inr(spent)}, khata reserve ${inr(reserve)}, left ${inr(budget.available)}`}
+        aria-label={`${t("approved", lang)} ${inr(spent)}, ${t("drafts", lang)} ${inr(drafts)}, ${t("khataReserve", lang)} ${inr(reserve)}, ${t("left", lang)} ${inr(left)}`}
       >
-        {spent > 0 && <div className="bar-grow h-full rounded-l-full bg-series-1" style={{ width: pct(spent) }} title={`Approved: ${inr(spent)}`} />}
+        {spent > 0 && <div className="bar-grow h-full rounded-l-full bg-series-1" style={{ width: pct(spent) }} title={`${t("approved", lang)}: ${inr(spent)}`} />}
+        {drafts > 0 && (
+          <div className={cn("bar-grow h-full bg-warning", spent <= 0 && "rounded-l-full")} style={{ width: pct(drafts), ["--d" as string]: "200ms" }} title={`${t("drafts", lang)}: ${inr(drafts)}`} />
+        )}
         {reserve > 0 && (
-          <div className={cn("bar-grow h-full bg-series-2", spent <= 0 && "rounded-l-full")} style={{ width: pct(reserve), ["--d" as string]: "350ms" }} title={`Khata reserve: ${inr(reserve)}`} />
+          <div className={cn("bar-grow h-full bg-series-2", spent <= 0 && drafts <= 0 && "rounded-l-full")} style={{ width: pct(reserve), ["--d" as string]: "350ms" }} title={`${t("khataReserve", lang)}: ${inr(reserve)}`} />
         )}
       </div>
       <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2">
-        <Legend color="bg-series-1" label="Approved" value={spent} />
-        <Legend color="bg-series-2" label="Khata reserve" value={reserve} />
-        <Legend color="bg-track ring-1 ring-line-strong" label="Left" value={budget.available} />
+        <Legend color="bg-series-1" label={t("approved", lang)} value={spent} />
+        {drafts > 0 && <Legend color="bg-warning" label={t("drafts", lang)} value={drafts} />}
+        <Legend color="bg-series-2" label={t("khataReserve", lang)} value={reserve} />
+        <Legend color="bg-track ring-1 ring-line-strong" label={t("left", lang)} value={left} />
       </div>
     </div>
   );

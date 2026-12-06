@@ -435,8 +435,10 @@ async function run(store: Store, shop: Shop, cmd: Command, ctx: CommandContext, 
       const d = await deal();
       if (!d) return notFound(l, code, "deal");
       const action = cmd.verb === "ACCEPT" ? "accept" : cmd.verb === "DECLINE" ? "decline" : "cancel";
-      const done = await decideDeal(store, shop.id, d.id, action, now);
+      const autoDeclined: MarketDeal[] = [];
+      const done = await decideDeal(store, shop.id, d.id, action, now, (x) => autoDeclined.push(x));
       if (action !== "cancel") await ctx.notify?.deal(done, action === "accept" ? "accepted" : "declined");
+      for (const x of autoDeclined) await ctx.notify?.deal(x, "declined");
       const names = new Map((await store.listShops()).map((s) => [s.id, s.name]));
       const other = names.get(action === "cancel" ? done.seller_shop_id : done.buyer_shop_id) ?? "the other shop";
       const what = `${done.qty} × ${done.name}`;
@@ -504,7 +506,9 @@ async function run(store: Store, shop: Shop, cmd: Command, ctx: CommandContext, 
     case "UNLIST": {
       const mine = findByCode((await loadM()).myListings.filter((x) => x.status === "active"), code);
       if (!mine || mine === "ambiguous") return notFound(l, code, "listing");
-      await updateMyListing(store, shop.id, mine.id, { action: "withdraw" }, now);
+      const declined: MarketDeal[] = [];
+      await updateMyListing(store, shop.id, mine.id, { action: "withdraw" }, now, (x) => declined.push(x));
+      for (const x of declined) await ctx.notify?.deal(x, "declined");
       return { text: say(l, `Removed ${mine.name} from the market.`, `${mine.name} market se hata diya.`), buttons: [b("SELLMENU", say(l, "Sell stock", "Maal bechein"))] };
     }
 

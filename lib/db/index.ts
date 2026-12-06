@@ -1,11 +1,12 @@
 import "server-only";
+import { PublicError } from "../errors";
 import { seedDemoListings } from "../marketplace";
 import { generateSeed } from "../seed";
 import { MemoryStore } from "./memory";
 import type { Store } from "./store";
 import { SupabaseStore } from "./supabase";
 
-const g = globalThis as unknown as { __dukaanStore?: Store; __dukaanSeeding?: Promise<void> };
+const g = globalThis as unknown as { __dukaanStore?: Store; __dukaanSeeding?: Promise<void>; __dukaanListings?: Promise<void>; __dukaanListingsOk?: boolean };
 
 export function supabaseConfigured(): boolean {
   return !!(process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL) && !!process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -29,19 +30,48 @@ export function isMissingSchema(e: unknown): boolean {
   return /schema cache|does not exist|PGRST205|PGRST204|42703|relation .* does not exist/i.test(msg);
 }
 
+/** Another instance is seeding: wait (up to ~25s) for its demo shops to appear. */
+async function waitForDemo(store: Store): Promise<void> {
+  for (let i = 0; i < 50; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    if ((await store.listShops()).some((s) => s.is_demo)) return;
+  }
+  throw new PublicError("The demo is still being set up. Try again in a few seconds.");
+}
+
+/**
+ * Demo market listings go in after the shops. If that step failed (or every listing has
+ * since gone), add them again, checked once per server process.
+ */
+async function ensureDemoListings(store: Store, demoIds: string[]): Promise<void> {
+  if (g.__dukaanListingsOk) return;
+  g.__dukaanListings ??= (async () => {
+    try {
+      if (!(await store.listListings({ sellerIds: demoIds })).length) await seedDemoListings(store);
+      g.__dukaanListingsOk = true;
+    } catch (e) {
+      console.error("demo listings not seeded; will retry", e);
+    } finally {
+      g.__dukaanListings = undefined;
+    }
+  })();
+  await g.__dukaanListings;
+}
+
 /** Makes sure the demo shops (and a few market listings) exist. Real shops are never touched. */
 export async function ensureSeeded(store: Store = getStore()): Promise<void> {
   await store.checkSchema();
-  if ((await store.listShops()).some((s) => s.is_demo)) return;
-  if (!g.__dukaanSeeding) {
-    g.__dukaanSeeding = store
-      .resetDemo(generateSeed())
-      .then(() => seedDemoListings(store))
-      .then(() => undefined)
-      .finally(() => {
-        g.__dukaanSeeding = undefined;
-      });
-  }
+  const demos = (await store.listShops()).filter((s) => s.is_demo);
+  if (demos.length) return ensureDemoListings(store, demos.map((s) => s.id));
+  g.__dukaanSeeding ??= (async () => {
+    // seedDemo is safe across instances: only one seeds, the rest wait for it.
+    if ((await store.seedDemo(generateSeed())) === "busy") return waitForDemo(store);
+    g.__dukaanListingsOk = false;
+    const ids = (await store.listShops()).filter((s) => s.is_demo).map((s) => s.id);
+    await ensureDemoListings(store, ids);
+  })().finally(() => {
+    g.__dukaanSeeding = undefined;
+  });
   await g.__dukaanSeeding;
 }
 

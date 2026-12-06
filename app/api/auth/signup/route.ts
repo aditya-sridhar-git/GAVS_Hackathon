@@ -2,7 +2,7 @@ import { z } from "zod";
 import { clusterFromPincode, hashPassword, regionFromPincode, validatePassword, validateUsername } from "@/lib/auth";
 import { ensureSeeded, getStore } from "@/lib/db";
 import { errorResponse } from "@/lib/http";
-import { clientIp, rateLimited } from "@/lib/rate-limit";
+import { clientIp, isLimited, recordHit } from "@/lib/rate-limit";
 import { setSession } from "@/lib/session";
 import type { Category, Distributor, Shop } from "@/lib/types";
 import { uid } from "@/lib/util";
@@ -14,17 +14,19 @@ const SUPPLIER_TEMPLATES: Record<string, { name: string; kind: Distributor["kind
   wholesale: { name: "Wholesale market", kind: "wholesale", categories: ["staples", "oil_ghee", "spices", "sweets_dryfruits", "pooja"], accepts_returns: false, lead_days: 1 },
 };
 
+const LOC_ERR = "Couldn't read your location. Try again, or skip it.";
+
 const Body = z.object({
   username: z.string().trim().toLowerCase(),
   password: z.string(),
-  owner_name: z.string().trim().min(1, "Enter your name").max(60),
-  shop_name: z.string().trim().min(2, "Enter the shop's name").max(80),
-  locality: z.string().trim().max(80).default(""),
+  owner_name: z.string().trim().min(1, "Enter your name").max(60, "Name is too long"),
+  shop_name: z.string().trim().min(2, "Enter the shop's name").max(80, "Shop name is too long"),
+  locality: z.string().trim().max(80, "Locality is too long").default(""),
   pincode: z.string().trim().regex(/^[1-9]\d{5}$/, "Enter a 6-digit PIN code"),
-  cash_budget: z.number().int().min(500, "Budget looks too low").max(10_000_000),
-  language: z.enum(["en", "hi"]),
-  lat: z.number().min(-90).max(90).nullable().optional(),
-  lng: z.number().min(-180).max(180).nullable().optional(),
+  cash_budget: z.number("Enter a weekly budget").int("Budget must be in whole rupees").min(500, "Budget looks too low").max(10_000_000, "Budget looks too high"),
+  language: z.enum(["en", "hi"], "Pick a language"),
+  lat: z.number().min(-90, LOC_ERR).max(90, LOC_ERR).nullable().optional(),
+  lng: z.number().min(-180, LOC_ERR).max(180, LOC_ERR).nullable().optional(),
   suppliers: z
     .array(z.object({ type: z.enum(["fmcg", "snacks", "dairy", "wholesale"]), name: z.string().trim().max(80).optional(), visit_days: z.array(z.number().int().min(0).max(6)).max(7) }))
     .max(8)
@@ -32,7 +34,9 @@ const Body = z.object({
 });
 
 export async function POST(req: Request) {
-  if (rateLimited(`signup:${clientIp(req)}`, 10, 60 * 60_000)) return Response.json({ error: "Too many sign-ups from here. Try again later." }, { status: 429 });
+  // Only completed sign-ups count, so typos and taken usernames don't use up the allowance.
+  const limitKey = `signup:${clientIp(req)}`;
+  if (isLimited(limitKey, 10, 60 * 60_000)) return Response.json({ error: "Too many sign-ups from here. Try again later." }, { status: 429 });
   try {
     const b = Body.parse(await req.json());
     const bad = validateUsername(b.username) ?? validatePassword(b.password);
@@ -82,14 +86,22 @@ export async function POST(req: Request) {
     try {
       await store.createUser({ id: uid("usr"), username: b.username, password_hash: await hashPassword(b.password), shop_id: shop.id, created_at: now });
     } catch (e) {
+      // Don't leave an ownerless shop behind (it would show up as a "neighbour").
+      await store.deleteNewShop(shop.id).catch((err) => console.error("signup rollback failed", shop.id, err));
       if (/duplicate|unique/i.test(String(e))) return Response.json({ error: "That username is taken" }, { status: 409 });
       throw e;
     }
+    recordHit(limitKey);
     const user = await store.findUserByUsername(b.username);
     await setSession(shop.id, user!.id);
     return Response.json({ ok: true });
   } catch (e) {
-    if (e instanceof z.ZodError) return Response.json({ error: e.issues[0]?.message ?? "Check the form" }, { status: 400 });
+    if (e instanceof z.ZodError) {
+      // Field messages above are written for owners; anything else (e.g. the supplier list) gets a plain fallback.
+      const issue = e.issues[0];
+      const friendly = issue && ["owner_name", "shop_name", "locality", "pincode", "cash_budget", "language", "lat", "lng"].includes(String(issue.path[0]));
+      return Response.json({ error: friendly ? issue.message : "Something in the form looks wrong. Check it and try again." }, { status: 400 });
+    }
     return errorResponse(e);
   }
 }

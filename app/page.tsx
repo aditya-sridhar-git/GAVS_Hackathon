@@ -29,10 +29,10 @@ export default async function Home() {
       <header className="relative z-30 flex items-center gap-2.5">
         <span className="btn-glow grid h-9 w-9 place-items-center rounded-xl text-sm font-black text-brand-ink">DS</span>
         <span className="font-semibold tracking-tight">Dukaan Saathi</span>
-        <Link href="/insights" className="ml-auto hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-sm text-ink-2 transition hover:text-ink sm:inline-flex">
-          <BarChart3 className="h-4 w-4" /> For distributors
+        <Link href="/insights" className="ml-auto inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-sm text-ink-2 transition hover:text-ink sm:px-3" aria-label="For distributors">
+          <BarChart3 className="h-4 w-4" /> <span className="hidden sm:inline">For distributors</span>
         </Link>
-        <Link href="/login" className="ml-auto inline-flex items-center rounded-full paper px-4 py-1.5 text-sm font-medium backdrop-blur transition hover:border-line-strong sm:ml-0">
+        <Link href="/login" className="inline-flex items-center rounded-full paper px-4 py-1.5 text-sm font-medium backdrop-blur transition hover:border-line-strong">
           Log in
         </Link>
       </header>
@@ -122,7 +122,8 @@ function SetupNeeded() {
         <li>
           Run <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">supabase/migrations/0001_init.sql</code>, then{" "}
           <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">0002_accounts.sql</code> and{" "}
-          <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">0003_marketplace.sql</code> (skip any you&apos;ve already run)
+          <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">0003_marketplace.sql</code> through{" "}
+          <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">0007_wa_window.sql</code>, in order (skip any you&apos;ve already run)
         </li>
         <li>Reload this page</li>
       </ol>

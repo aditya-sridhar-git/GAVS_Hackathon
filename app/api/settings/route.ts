@@ -6,24 +6,36 @@ import { shopOr401 } from "@/lib/session";
 // The WhatsApp number is not editable here: it's set only by the LINK code
 // flow, which proves the owner actually has that phone.
 const Body = z.object({
-  shop_name: z.string().trim().min(2).max(80).optional(),
-  cash_budget: z.number().int().min(0).max(10_000_000).optional(),
+  shop_name: z.string().trim().min(2, "Shop name needs at least 2 letters").max(80, "Shop name is too long").optional(),
+  cash_budget: z.number().int("Budget must be a whole number").min(0, "Budget can't be negative").max(10_000_000, "Budget can be at most ₹1,00,00,000").optional(),
   language: z.enum(["en", "hi"]).optional(),
   open_to_joint_orders: z.boolean().optional(),
+  share_insights: z.boolean().optional(),
   lat: z.number().min(-90).max(90).nullable().optional(),
   lng: z.number().min(-180).max(180).nullable().optional(),
   market_radius_km: z.number().min(1).max(15).optional(),
 });
 
+/** Fields whose zod messages above are written for owners. */
+const FRIENDLY = new Set(["shop_name", "cash_budget"]);
+
 export async function PATCH(req: Request) {
   const s = await shopOr401();
   if ("error" in s) return s.error;
   try {
-    const { shop_name, ...rest } = Body.parse(await req.json());
+    const { shop_name, share_insights, ...rest } = Body.parse(await req.json());
     const store = getStore();
-    await store.updateShop(s.shop.id, { ...rest, ...(shop_name && !s.shop.is_demo ? { name: shop_name } : {}) });
+    // Demo shops are shared by every visitor. Their data-sharing consent is fixed (the public
+    // insights page depends on it), so one visitor can't switch it off for everyone.
+    const consent = share_insights !== undefined && !s.shop.is_demo ? { share_insights } : {};
+    await store.updateShop(s.shop.id, { ...rest, ...consent, ...(shop_name && !s.shop.is_demo ? { name: shop_name } : {}) });
     return Response.json({ shop: await store.getShop(s.shop.id) });
   } catch (e) {
+    if (e instanceof z.ZodError) {
+      const issue = e.issues[0];
+      const friendly = issue && FRIENDLY.has(String(issue.path[0]));
+      return Response.json({ error: friendly ? issue.message : "Something in the form looks wrong. Check it and try again." }, { status: 400 });
+    }
     return errorResponse(e);
   }
 }

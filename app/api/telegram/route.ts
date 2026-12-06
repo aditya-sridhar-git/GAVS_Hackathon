@@ -36,7 +36,7 @@ interface TgUpdate {
 const LINK_WINDOW_MS = 15 * 60_000;
 
 const WELCOME =
-  "👋 Namaste! I'm Dukaan Saathi.\n\nTo connect your shop, open *Settings → Telegram* in the app and tap *Open Telegram*. Or send `LINK 123456` with the code from Settings.";
+  "👋 Namaste! I'm Dukaan Saathi.\n\nTo connect your shop, open *Settings → Telegram* in the app and tap *Open Telegram*. Or send `LINK` and the 8-digit code from Settings.";
 
 export async function POST(req: Request) {
   if (!telegramConfigured()) return new Response("Telegram is not configured", { status: 503 });
@@ -67,11 +67,12 @@ async function handle(chatId: string, msg: TgMessage): Promise<void> {
   await ensureSeeded(store);
   const text = (msg.text ?? msg.caption ?? "").trim();
 
-  // "/start 123456" (from the t.me link in Settings) or "LINK 123456": link this chat to the shop that issued the code.
-  const link = text.match(/^\/start\s+(\d{6})$/i) ?? text.match(/^\/?link\s+(\d{6})$/i);
+  // "/start 12345678" (from the t.me link in Settings) or "LINK 12345678": link this chat to the shop that issued the code.
+  const link = text.match(/^\/start\s+(\d{6,8})$/i) ?? text.match(/^\/?link\s+(\d{6,8})$/i);
   if (link) {
-    // Codes are 6 digits, so cap guesses: per chat, and across all chats (someone with many accounts).
-    if (rateLimited(`tg-link:${chatId}`, 5, LINK_WINDOW_MS) || rateLimited("tg-link:all", 60, LINK_WINDOW_MS)) {
+    // Cap guesses per chat. Codes are 8 digits and live 15 minutes, so many accounts still can't
+    // guess one; there's deliberately no global cap, which anyone could exhaust to block linking.
+    if (rateLimited(`tg-link:${chatId}`, 5, LINK_WINDOW_MS)) {
       return sendTelegram(chatId, { text: "Too many link attempts. Please wait 15 minutes and try again." });
     }
     const target = await store.findShopByLinkCode(link[1]);
@@ -113,5 +114,5 @@ async function handle(chatId: string, msg: TgMessage): Promise<void> {
       console.warn("telegram media download failed", e);
     }
   }
-  await sendTelegram(chatId, await handleInbound(store, shop, { text, media, verifiedOwner }));
+  await sendTelegram(chatId, await handleInbound(store, shop, { text, media, verifiedOwner, sender: `tg:${chatId}` }));
 }

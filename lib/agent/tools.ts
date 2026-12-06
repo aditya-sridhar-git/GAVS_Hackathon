@@ -24,7 +24,11 @@ export interface ToolContext {
   snap?: ShopSnapshot;
   /** Buttons for the owner from the latest tool that offered any (WhatsApp shows them under the reply). */
   actions?: WaRow[];
+  /** Sender isn't the shop's linked owner: tools that save anything refuse. */
+  readOnly?: boolean;
 }
+
+const WRITE_TOOLS = new Set(["create_draft_order", "record_stock_update", "record_credit"]);
 
 async function snapshot(ctx: ToolContext): Promise<ShopSnapshot> {
   if (!ctx.snap) {
@@ -260,14 +264,17 @@ const handlers: Record<string, Handler> = {
     const s = await snapshot(ctx);
     let items: { sku_id: string; qty: number; reason?: string }[] | undefined;
     const unmatched: string[] = [];
+    // Only sure matches go into a draft. "Chai patti" could be two teas: ask instead of guessing.
+    const unsure: { said: string; did_you_mean: string[] }[] = [];
     if (Array.isArray(a.items) && a.items.length) {
       items = [];
       for (const raw of a.items as { item?: string; qty?: number }[]) {
         const m = s.matcher.match(String(raw.item ?? ""));
-        if (m.best && m.confidence !== "low") items.push({ sku_id: m.best.sku_id, qty: Number(raw.qty), reason: "requested by owner" });
+        if (m.best && m.confidence === "high") items.push({ sku_id: m.best.sku_id, qty: Number(raw.qty), reason: "requested by owner" });
+        else if (m.best && m.confidence === "medium") unsure.push({ said: String(raw.item), did_you_mean: m.candidates.slice(0, 3).map((c) => c.name) });
         else unmatched.push(String(raw.item));
       }
-      if (!items.length) return { error: "Could not identify those items", unmatched };
+      if (!items.length) return { error: "Not sure which items these are. Ask the owner to pick one.", need_clarification: unsure, unmatched };
     }
     try {
       const orders = await createDraftOrders(ctx.store, s, ctx.channel === "cron" ? "cron" : "agent", { items, note: typeof a.note === "string" ? a.note : undefined });
@@ -276,9 +283,18 @@ const handlers: Record<string, Handler> = {
       if (!orders.length) return { message: "Nothing needs reordering right now." };
       return {
         status: "DRAFT, waiting for owner approval (not sent to any distributor)",
-        orders: orders.map((o) => ({ id: o.id, supplier: o.distributor_name, total: o.total, items: o.items.map((i) => `${i.name} × ${i.qty}`) })),
+        // A waiting draft for the same supplier is added to, not duplicated: say so, with the draft's full contents.
+        orders: orders.map((o) => ({
+          id: o.id,
+          supplier: o.distributor_name,
+          added_to_existing_draft: s.pending.some((p) => p.id === o.id),
+          total: o.total,
+          items: o.items.map((i) => `${i.name} × ${i.qty}`),
+        })),
         grand_total: orders.reduce((x, o) => x + o.total, 0),
         unmatched,
+        // Left out of the draft: ask the owner which one they meant, then draft again.
+        need_clarification: unsure,
       };
     } catch (e) {
       if (e instanceof GuardrailError) return { refused: e.message, code: e.code };
@@ -299,7 +315,9 @@ const handlers: Record<string, Handler> = {
     invalidate(ctx);
     return {
       recorded: res.filter((r) => r.matched).map((r) => ({ said: r.input, item: r.matched!.name, type: r.type, qty: r.qty })),
-      need_clarification: res.filter((r) => !r.matched).map((r) => ({ said: r.input, did_you_mean: r.alternatives })),
+      need_clarification: res
+        .filter((r) => !r.matched)
+        .map((r) => (r.problem ? { said: r.input, problem: r.problem === "missing_qty" ? "ask how many" : "quantity was 0, nothing recorded" } : { said: r.input, did_you_mean: r.alternatives })),
     };
   },
 
@@ -410,6 +428,9 @@ async function viaCommand(text: string, ctx: ToolContext) {
 export async function runTool(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<unknown> {
   const h = handlers[name];
   if (!h) return { error: `Unknown tool ${name}` };
+  if (ctx.readOnly && WRITE_TOOLS.has(name)) {
+    return { refused: "This chat isn't linked to the shop, so nothing can be saved. Tell the owner to link it in Settings (WhatsApp or Telegram)." };
+  }
   try {
     const out = await h(args ?? {}, ctx);
     const actions = (out as { actions?: unknown } | null)?.actions;

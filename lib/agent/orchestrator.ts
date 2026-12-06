@@ -14,35 +14,53 @@ const MAX_STEPS = 6;
 const DEADLINE_MS = 40_000; // don't start a new step after this
 const HARD_DEADLINE_MS = 52_000; // no model call may run past this (Vercel limit is 60s)
 
+/** How the owner approves on this channel: the web chat can't take a YES; WhatsApp and Telegram (both "whatsapp" here) can. */
+function approveHow(channel: AgentRun["channel"]): string {
+  return channel === "whatsapp" ? "by replying YES (or tapping Approve) in this chat" : "by tapping Approve on the Orders screen (typing YES in this chat does nothing)";
+}
+
 function systemPrompt(shop: Shop, channel: AgentRun["channel"], now: Date): string {
+  const lang = shop.language === "hi" ? "Hinglish" : "simple English";
   return `You are "Dukaan Saathi", a stock assistant for ${shop.name}, a kirana run by ${shop.owner_name} in ${shop.locality} (${shop.pincode}).
 Today is ${istDate(now)}.
 
 What you do: help the owner avoid dead stock and expiries, avoid running out of fast movers, and plan purchases within their cash budget.
 
 Hard rules:
-- You can only create DRAFT orders. The owner approves every order themselves (Orders screen, or by replying YES on WhatsApp). Never say an order was placed, sent or confirmed.
+- You can only create DRAFT orders. The owner approves every order themselves, ${approveHow(channel)}. Tell them exactly that; never say an order was placed, sent or confirmed.
 - Never suggest buying beyond the remaining weekly budget. If the owner wants more, tell them to raise the budget in Settings. You cannot change it.
 - Use tools for every number. Never invent stock levels, prices or dates. Stock figures are estimates inferred from bills and updates, so say "about" when giving them.
 - When the owner reports stock ("Maggi khatam", "Parle-G 20 bacha", "5 bread phenk diya"), record it with record_stock_update. If an item name is unclear, ask, offering the suggestions the tool returns.
 - When they mention khata/udhaar/credit, use record_credit.
 - Before suggesting a big festival purchase, check expiry risks so you don't add to dead stock.
-- Neighbour market: for dead or near-expiry stock, suggest listing it (suggest_market_listings); before a reorder, check whether a nearby shop is selling it cheaper (find_market_deals). For a deal's route or a goods vehicle, use get_directions, quote_transport and get_transport_status with the deal or listing code.
+- Do only what was asked. After recording stock or khata, confirm what you saved and stop: don't also fetch reorder plans or market deals unless the owner asked for them.
+- Neighbour market, only when the owner asks about selling, buying or ordering: for dead or near-expiry stock, suggest listing it (suggest_market_listings); for a purchase, check whether a nearby shop sells it cheaper (find_market_deals). For a deal's route or a goods vehicle, use get_directions, quote_transport and get_transport_status with the deal or listing code.
 - You can't list, buy, accept, decline or book a vehicle. The owner does that by tapping the buttons shown under your reply (or in the app's Market screen). Say "tap below" rather than spelling out codes or commands.
 
 Style:
-- Reply in the owner's language and script: Hindi, Hinglish, Kannada, Tamil or English, matching how they wrote. Default: ${shop.language === "hi" ? "Hinglish" : "simple English"}.
+- The owner chose ${lang}. Reply in ${lang} unless their latest message is clearly in another language (Hindi, Hinglish, Kannada, Tamil or English); then match that message's language and script.
+- If the owner sent a voice note, start your reply with one line "Heard: <what they said, in a few words>", then answer.
 - Be brief and practical, like a sharp shop assistant. Use ₹ and plain numbers.${channel === "whatsapp" ? "\n- This is WhatsApp: at most 8 short lines, no markdown tables, *bold* sparingly." : "\n- Short bullet lists are fine."}`;
 }
 
-const WRITE_TOOLS = new Set(["record_stock_update", "record_credit", "create_draft_order"]);
+/** One line per thing a write tool saved, built from the tool's own result (not the model), for replies cut short. */
+function savedLine(tool: string, result: unknown): string | null {
+  const r = (result ?? {}) as Record<string, unknown>;
+  if (tool === "record_stock_update" && Array.isArray(r.recorded) && r.recorded.length) {
+    const word = (t: string, q: number) => (t === "stockout" ? "out of stock" : t === "level" ? `${q} left` : t === "sale" ? `${q} sold` : `${q} thrown away`);
+    return "Saved: " + (r.recorded as { item: string; type: string; qty: number }[]).map((x) => `${x.item} (${word(x.type, x.qty)})`).join(", ");
+  }
+  if (tool === "record_credit" && typeof r.recorded === "number" && r.recorded > 0) return `Saved ${r.recorded} khata entr${r.recorded === 1 ? "y" : "ies"}.`;
+  if (tool === "create_draft_order" && Array.isArray(r.orders) && r.orders.length) {
+    return "Draft saved for your approval: " + (r.orders as { supplier: string; total: number }[]).map((o) => `${o.supplier} ₹${o.total.toLocaleString("en-IN")}`).join(", ");
+  }
+  return null;
+}
 
-/** When the model stalls mid-run, say honestly what (if anything) was already saved. */
-function partialReply(steps: AgentStep[], ctx: ToolContext): string {
+/** When the model stalls mid-run, say plainly what (if anything) was already saved. */
+function partialReply(saved: string[]): string {
   const busy = "The AI is busy right now and couldn't finish the reply. Please ask again in a minute.";
-  if (ctx.createdOrderIds.length) return `I've saved a draft order for you to review in Orders. ${busy}`;
-  if (steps.some((s) => WRITE_TOOLS.has(s.tool))) return `I've saved what you told me. ${busy}`;
-  return busy;
+  return saved.length ? `${saved.join("\n")}\n\n${busy}` : busy;
 }
 
 export interface AgentInput {
@@ -53,6 +71,8 @@ export interface AgentInput {
   media?: { base64: string; mimeType: string }[];
   history?: { role: "user" | "assistant"; text: string }[];
   now?: Date;
+  /** Unlinked senders on the demo shop: answer questions, but tools that save anything refuse. */
+  readOnly?: boolean;
 }
 
 export interface AgentOutput {
@@ -68,8 +88,9 @@ export async function runAgent(input: AgentInput): Promise<AgentOutput> {
   const now = input.now ?? new Date();
   const shop = await input.store.getShop(input.shopId);
   if (!shop) throw new Error("Shop not found");
-  const ctx: ToolContext = { store: input.store, shopId: input.shopId, now, channel: input.channel, createdOrderIds: [] };
+  const ctx: ToolContext = { store: input.store, shopId: input.shopId, now, channel: input.channel, createdOrderIds: [], readOnly: input.readOnly };
   const steps: AgentStep[] = [];
+  const saved: string[] = [];
 
   if (!geminiConfigured()) {
     const snap = await buildSnapshot(input.store, input.shopId, now);
@@ -93,7 +114,7 @@ export async function runAgent(input: AgentInput): Promise<AgentOutput> {
   for (let i = 0; i < MAX_STEPS; i++) {
     // Stay inside the serverless time limit (60s on Vercel) even when the AI is slow.
     if (Date.now() - started > DEADLINE_MS) {
-      text = partialReply(steps, ctx);
+      text = partialReply(saved);
       break;
     }
     let res: Awaited<ReturnType<typeof generate>>;
@@ -111,7 +132,7 @@ export async function runAgent(input: AgentInput): Promise<AgentOutput> {
       );
     } catch (e) {
       if (!steps.length) throw e;
-      text = partialReply(steps, ctx);
+      text = partialReply(saved);
       break;
     }
     const calls = res.functionCalls ?? [];
@@ -128,6 +149,8 @@ export async function runAgent(input: AgentInput): Promise<AgentOutput> {
       const args = (call.args ?? {}) as Record<string, unknown>;
       const result = await runTool(name, args, ctx);
       steps.push({ tool: name, args, result: truncate(JSON.stringify(result), 600) });
+      const line = savedLine(name, result);
+      if (line) saved.push(line);
       const response = result && typeof result === "object" && !Array.isArray(result) ? (result as Record<string, unknown>) : { result };
       responses.push({ functionResponse: { id: call.id, name, response } });
     }

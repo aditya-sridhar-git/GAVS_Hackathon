@@ -11,11 +11,11 @@ import { addDays, hashString, istDate, rng, round, uid } from "./util";
 // The true daily sales are never stored, and the app has to infer them.
 
 const SHOPS: Omit<Shop, "created_at" | "is_demo" | "link_code" | "link_code_expires">[] = [
-  { id: "shop-sharma", name: "Sharma General Store", owner_name: "Rajesh Sharma", owner_phone: null, locality: "Koramangala 5th Block", pincode: "560095", region: "south", cluster_id: "blr-koramangala", cash_budget: 18000, language: "hi", open_to_joint_orders: true, lat: 12.9346, lng: 77.619, market_radius_km: 3 },
-  { id: "shop-lakshmi", name: "Sri Lakshmi Kirana", owner_name: "Lakshmi Narayan", owner_phone: null, locality: "Koramangala 6th Block", pincode: "560095", region: "south", cluster_id: "blr-koramangala", cash_budget: 14000, language: "en", open_to_joint_orders: true, lat: 12.94, lng: 77.626, market_radius_km: 3 },
-  { id: "shop-balaji", name: "Balaji Provisions", owner_name: "Venkatesh R", owner_phone: null, locality: "Koramangala 7th Block", pincode: "560095", region: "south", cluster_id: "blr-koramangala", cash_budget: 12000, language: "en", open_to_joint_orders: true, lat: 12.928, lng: 77.628, market_radius_km: 3 },
+  { id: "shop-sharma", name: "Sharma General Store", owner_name: "Rajesh Sharma", owner_phone: null, locality: "Koramangala 5th Block", pincode: "560095", region: "south", cluster_id: "blr-koramangala", cash_budget: 18000, language: "hi", open_to_joint_orders: true, share_insights: true, lat: 12.9346, lng: 77.619, market_radius_km: 3 },
+  { id: "shop-lakshmi", name: "Sri Lakshmi Kirana", owner_name: "Lakshmi Narayan", owner_phone: null, locality: "Koramangala 6th Block", pincode: "560095", region: "south", cluster_id: "blr-koramangala", cash_budget: 14000, language: "en", open_to_joint_orders: true, share_insights: true, lat: 12.94, lng: 77.626, market_radius_km: 3 },
+  { id: "shop-balaji", name: "Balaji Provisions", owner_name: "Venkatesh R", owner_phone: null, locality: "Koramangala 7th Block", pincode: "560095", region: "south", cluster_id: "blr-koramangala", cash_budget: 12000, language: "en", open_to_joint_orders: true, share_insights: true, lat: 12.928, lng: 77.628, market_radius_km: 3 },
   // ~4 km away: outside the default 3 km market radius, inside 5 km. Own cluster, so /insights is unchanged.
-  { id: "shop-hsr", name: "Sai Ram Stores", owner_name: "Manjunath K", owner_phone: null, locality: "HSR Layout Sector 2", pincode: "560102", region: "south", cluster_id: "blr-hsr", cash_budget: 15000, language: "en", open_to_joint_orders: true, lat: 12.905, lng: 77.65, market_radius_km: 3 },
+  { id: "shop-hsr", name: "Sai Ram Stores", owner_name: "Manjunath K", owner_phone: null, locality: "HSR Layout Sector 2", pincode: "560102", region: "south", cluster_id: "blr-hsr", cash_budget: 15000, language: "en", open_to_joint_orders: true, share_insights: true, lat: 12.905, lng: 77.65, market_radius_km: 3 },
 ];
 
 const DISTRIBUTORS: Omit<Distributor, "id" | "shop_id">[] = [

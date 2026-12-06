@@ -49,6 +49,10 @@ export class MemoryStore implements Store {
     this.d.shops.push(structuredClone(shop));
     this.d.distributors.push(...structuredClone(distributors));
   }
+  async deleteNewShop(id: string) {
+    this.d.distributors = this.d.distributors.filter((d) => d.shop_id !== id);
+    this.d.shops = this.d.shops.filter((s) => s.id !== id);
+  }
   async createUser(user: AppUser) {
     if (this.d.users.some((u) => u.username === user.username)) throw new Error("duplicate key: username");
     this.d.users.push({ ...user });
@@ -196,6 +200,9 @@ export class MemoryStore implements Store {
     const demo = new Set(this.d.shops.filter((s) => s.is_demo).map((s) => s.id));
     for (const s of data.shops) demo.add(s.id);
     const keep = <T extends { shop_id?: string | null }>(rows: T[]) => rows.filter((r) => !r.shop_id || !demo.has(r.shop_id));
+    // A deal with a real shop belongs to that shop too: keep it, and the listing it points at.
+    const realDeals = this.d.deals.filter((x) => !demo.has(x.seller_shop_id) || !demo.has(x.buyer_shop_id));
+    const keptListings = new Set(realDeals.map((x) => x.listing_id));
     const fresh = structuredClone(data);
     this.d = {
       shops: [...this.d.shops.filter((s) => !demo.has(s.id)), ...fresh.shops],
@@ -207,11 +214,17 @@ export class MemoryStore implements Store {
       orders: [...keep(this.d.orders), ...fresh.orders],
       aliases: [...this.d.aliases.filter((a) => !a.shop_id || !demo.has(a.shop_id)), ...fresh.aliases],
       customSkus: [...keep(this.d.customSkus), ...fresh.customSkus],
-      listings: [...this.d.listings.filter((l) => !demo.has(l.seller_shop_id)), ...fresh.listings],
-      deals: [...this.d.deals.filter((x) => !demo.has(x.seller_shop_id) && !demo.has(x.buyer_shop_id)), ...fresh.deals],
+      listings: [...this.d.listings.filter((l) => !demo.has(l.seller_shop_id) || keptListings.has(l.id)), ...fresh.listings],
+      deals: [...realDeals, ...fresh.deals],
       runs: this.d.runs.filter((r) => !demo.has(r.shop_id)),
       users: this.d.users.filter((u) => !demo.has(u.shop_id)),
     };
+  }
+
+  async seedDemo(data: SeedData): Promise<"seeded" | "busy"> {
+    // One process, one store: ensureSeeded's in-process guard is enough here.
+    await this.resetDemo(data);
+    return "seeded";
   }
 
   async checkSchema() {}

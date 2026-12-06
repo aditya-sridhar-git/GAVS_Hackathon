@@ -9,15 +9,24 @@ export function ShopPicker({ shops }: { shops: { id: string; name: string; owner
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function pick(id: string) {
+  async function pick(id: string, replace = false) {
     setBusy(id);
     setError(null);
-    const res = await fetch("/api/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shop_id: id }) });
-    if (res.ok) router.push("/dashboard");
-    else {
+    try {
+      const res = await fetch("/api/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shop_id: id, replace }) });
+      if (res.ok) return router.push("/dashboard");
+      const data = (await res.json().catch(() => ({}))) as { code?: string; shop_name?: string };
+      if (res.status === 409 && data.code === "logged_in") {
+        // A real owner is logged in on this browser: opening a demo replaces that login.
+        if (confirm(`You're logged in to ${data.shop_name}. Open the demo shop and log out?`)) return pick(id, true);
+        return setBusy(null);
+      }
       setError("Couldn't open that shop. Try again.");
-      setBusy(null);
+    } catch {
+      // Offline or the server didn't answer: unlock the buttons instead of spinning forever.
+      setError("Couldn't reach the server. Check your connection and try again.");
     }
+    setBusy(null);
   }
 
   return (

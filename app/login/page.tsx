@@ -7,7 +7,9 @@ import { currentShop } from "@/lib/session";
 export const dynamic = "force-dynamic";
 
 export default async function LoginPage() {
-  if (await currentShop()) redirect("/dashboard");
+  // Only a real login skips this page; a demo visitor still needs to reach the form.
+  const shop = await currentShop();
+  if (shop && !shop.is_demo) redirect("/dashboard");
   return (
     <AuthShell
       title="Welcome back"

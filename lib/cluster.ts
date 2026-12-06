@@ -142,6 +142,7 @@ export interface DemandRow {
   units_7d: number;
   baseline_7d: number;
   value_7d: number;
+  baseline_value_7d: number;
   shops: number;
   stockout_shops: number;
   festival: string | null;
@@ -149,7 +150,7 @@ export interface DemandRow {
 
 export const MIN_SHOPS_FOR_INSIGHTS = 3;
 
-/** Anonymized: per-SKU totals only, and only when enough shops contribute. */
+/** Anonymized: per-SKU totals only, and only when enough shops contribute (to the page and to each row). */
 export function aggregateDemand(snaps: ShopSnapshot[]): { rows: DemandRow[]; byCategory: { category: Category; value_7d: number; baseline_value_7d: number }[]; shops: number } | null {
   if (snaps.length < MIN_SHOPS_FOR_INSIGHTS) return null;
   const rows = new Map<string, DemandRow>();
@@ -164,6 +165,7 @@ export function aggregateDemand(snaps: ShopSnapshot[]): { rows: DemandRow[]; byC
         units_7d: 0,
         baseline_7d: 0,
         value_7d: 0,
+        baseline_value_7d: 0,
         shops: 0,
         stockout_shops: 0,
         festival: null,
@@ -171,21 +173,24 @@ export function aggregateDemand(snaps: ShopSnapshot[]): { rows: DemandRow[]; byC
       row.units_7d += r.forecast7.units;
       row.baseline_7d += r.forecast7.baseline;
       row.value_7d += r.forecast7.units * r.unit_cost;
+      row.baseline_value_7d += r.forecast7.baseline * r.unit_cost;
       row.shops += 1;
       if (r.status === "out" || r.status === "low") row.stockout_shops += 1;
       row.festival = row.festival ?? r.forecast7.festival;
       rows.set(r.sku.id, row);
     }
   }
+  // Every row needs as many shops as the page does: with 2, either shop could subtract its own
+  // numbers and read off the other's exact demand.
   const list = [...rows.values()]
-    .filter((r) => r.shops >= Math.min(2, snaps.length))
-    .map((r) => ({ ...r, units_7d: Math.round(r.units_7d), baseline_7d: Math.round(r.baseline_7d), value_7d: Math.round(r.value_7d) }))
+    .filter((r) => r.shops >= MIN_SHOPS_FOR_INSIGHTS)
+    .map((r) => ({ ...r, units_7d: Math.round(r.units_7d), baseline_7d: Math.round(r.baseline_7d), value_7d: Math.round(r.value_7d), baseline_value_7d: Math.round(r.baseline_value_7d) }))
     .sort((a, b) => b.value_7d - a.value_7d);
   const cats = new Map<Category, { value_7d: number; baseline_value_7d: number }>();
   for (const r of list) {
     const c = cats.get(r.category) ?? { value_7d: 0, baseline_value_7d: 0 };
     c.value_7d += r.value_7d;
-    c.baseline_value_7d += r.units_7d > 0 ? Math.round((r.value_7d * r.baseline_7d) / r.units_7d) : 0;
+    c.baseline_value_7d += r.baseline_value_7d;
     cats.set(r.category, c);
   }
   return {

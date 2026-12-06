@@ -1,30 +1,32 @@
 import { Camera, Check, ChevronRight, MessageCircle, Wallet } from "lucide-react";
 import Link from "next/link";
+import { t } from "@/lib/i18n";
 import type { Shop } from "@/lib/types";
 import { cn, inr } from "@/lib/util";
 import { Tilt } from "./tilt";
 
 /** Day-one dashboard: no bills yet, so guide the owner to the first one. */
 export function GettingStarted({ shop }: { shop: Shop }) {
+  const L = shop.language;
   const steps = [
-    { done: true, icon: Check, title: "Shop created", sub: shop.name, href: null },
-    { done: false, icon: Camera, title: "Scan your first bill", sub: "Adds stock + expiry dates", href: "/scan", primary: true },
-    { done: !!(shop.owner_phone || shop.telegram_chat_id), icon: MessageCircle, title: "Link Telegram or WhatsApp", sub: shop.owner_phone ? shop.owner_phone : shop.telegram_chat_id ? "Telegram linked" : "Morning brief + approve by reply", href: shop.owner_phone ? "/settings#whatsapp" : "/settings#telegram" },
-    { done: true, icon: Wallet, title: "Weekly budget", sub: inr(shop.cash_budget), href: "/settings" },
+    { done: true, icon: Check, title: t("shopCreated", L), sub: shop.name, href: null },
+    { done: false, icon: Camera, title: t("scanFirstBill", L), sub: t("scanFirstBillSub", L), href: "/scan", primary: true },
+    { done: !!(shop.owner_phone || shop.telegram_chat_id), icon: MessageCircle, title: t("linkChat", L), sub: shop.owner_phone ? shop.owner_phone : shop.telegram_chat_id ? t("telegramLinked", L) : t("linkChatSub", L), href: shop.owner_phone ? "/settings#whatsapp" : "/settings#telegram" },
+    { done: true, icon: Wallet, title: t("weeklyBudget", L), sub: inr(shop.cash_budget), href: "/settings" },
   ];
   const doneCount = steps.filter((s) => s.done).length;
 
   return (
     <div className="space-y-5">
       <div className="rise">
-        <p className="text-sm text-ink-3">Welcome</p>
-        <h1 className="text-2xl font-semibold tracking-tight">Let&apos;s set up {shop.name.split(" ")[0]}</h1>
+        <p className="text-sm text-ink-3">{t("welcome", L)}</p>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("letsSetUp", L, { name: shop.name.split(" ")[0] })}</h1>
       </div>
 
       <section className="rise" style={{ ["--d" as string]: "60ms" }}>
         <Tilt max={4} className="glow-brand border-spin rounded-3xl border border-line p-5">
           <div className="flex items-center justify-between">
-            <span className="text-sm text-ink-2">Getting started</span>
+            <span className="text-sm text-ink-2">{t("gettingStarted", L)}</span>
             <span className="tabular text-sm font-semibold text-brand">
               {doneCount}/{steps.length}
             </span>
@@ -69,9 +71,9 @@ export function GettingStarted({ shop }: { shop: Shop }) {
 
       <section className="rise grid grid-cols-3 gap-2" style={{ ["--d" as string]: "120ms" }}>
         {[
-          ["Day 1", "Expiry alerts"],
-          ["Day 3", "Running-low list"],
-          ["Day 7", "Smart orders"],
+          [t("dayN", L, { n: 1 }), t("day1", L)],
+          [t("dayN", L, { n: 3 }), t("day3", L)],
+          [t("dayN", L, { n: 7 }), t("day7", L)],
         ].map(([d, l], i) => (
           <div key={d} className="rounded-2xl paper p-3">
             <div className={cn("text-xs font-semibold", i === 0 ? "text-brand" : "text-ink-3")}>{d}</div>
@@ -81,7 +83,7 @@ export function GettingStarted({ shop }: { shop: Shop }) {
       </section>
 
       <Link href="/scan" className="btn-glow rise flex items-center justify-center gap-2 rounded-2xl py-4 font-semibold text-brand-ink" style={{ ["--d" as string]: "160ms" }}>
-        <Camera className="h-5 w-5" /> Scan a bill
+        <Camera className="h-5 w-5" /> {t("scanABill", L)}
       </Link>
     </div>
   );

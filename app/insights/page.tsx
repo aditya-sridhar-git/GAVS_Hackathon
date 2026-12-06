@@ -1,8 +1,11 @@
 import { ArrowLeft, Lock, TrendingUp } from "lucide-react";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { Badge, Card, SectionTitle, Stat } from "@/components/ui";
-import { MIN_SHOPS_FOR_INSIGHTS, aggregateDemand, clusterSnapshots } from "@/lib/cluster";
+import { MIN_SHOPS_FOR_INSIGHTS } from "@/lib/cluster";
 import { ensureSeeded, getStore } from "@/lib/db";
+import { INSIGHTS_TOP_ROWS, loadInsights } from "@/lib/insights";
+import { clientIp, rateLimited } from "@/lib/rate-limit";
 import { inr } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
@@ -25,16 +28,17 @@ const CAT_LABEL: Record<string, string> = {
 const pctChange = (now: number, base: number) => (base > 0 ? Math.round(((now - base) / base) * 100) : 0);
 
 export default async function Insights({ searchParams }: { searchParams: Promise<{ cluster?: string }> }) {
+  // Public page: rate-limit per visitor, and the data itself is cached (lib/insights.ts).
+  if (rateLimited(`insights:${clientIp(new Request("http://local", { headers: await headers() }))}`, 30, 60_000)) {
+    return (
+      <main className="mx-auto max-w-xl px-4 py-16 text-center text-sm text-ink-2">Too many requests. Wait a minute and reload.</main>
+    );
+  }
   const store = getStore();
   await ensureSeeded(store);
-  const shops = await store.listShops();
-  const clusters = [...new Set(shops.map((s) => s.cluster_id))];
   const { cluster: requested } = await searchParams;
-  const cluster = requested && clusters.includes(requested) ? requested : clusters[0];
-  // Only shops that opted in to sharing (Settings) are pooled.
-  const snaps = cluster ? (await clusterSnapshots(store, cluster)).filter((s) => s.shop.open_to_joint_orders) : [];
-  const agg = aggregateDemand(snaps);
-  const area = snaps[0]?.shop;
+  // Only shops whose owner turned on "Share anonymised demand" (Settings) are pooled.
+  const { agg, area, lowOnTopItems } = await loadInsights(store, requested);
 
   return (
     <main className="mx-auto max-w-4xl px-4 pb-16 pt-6">
@@ -52,7 +56,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
       {!agg ? (
         <Card className="mt-6">
           <p className="flex items-center gap-2 text-sm">
-            <Lock className="h-4 w-4" /> Needs at least {MIN_SHOPS_FOR_INSIGHTS} shops in an area before anything is shown, so no single shop can be identified.
+            <Lock className="h-4 w-4" /> Needs at least {MIN_SHOPS_FOR_INSIGHTS} shops in an area that chose to share before anything is shown, so no single shop can be identified.
           </p>
         </Card>
       ) : (
@@ -61,7 +65,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
             <Stat label="Shops pooled" value={`${agg.shops}`} sub="anonymised" />
             <Stat label="Demand, next 7 days" value={inr(agg.rows.reduce((s, r) => s + r.value_7d, 0))} sub="at shop cost" />
             <Stat label="Items tracked" value={`${agg.rows.length}`} />
-            <Stat label="Shops low on ≥1 top item" value={`${new Set(snaps.filter((s) => s.inventory.some((r) => r.status === "out" || r.status === "low")).map((s) => s.shop.id)).size}`} tone="warning" />
+            <Stat label={`Shops low on a top-${INSIGHTS_TOP_ROWS} item`} value={`${lowOnTopItems}`} tone="warning" />
           </div>
 
           <Card className="mt-4" delay={120}>
@@ -105,7 +109,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
           </Card>
 
           <Card className="mt-4" delay={120}>
-            <SectionTitle right={<span className="text-xs text-ink-3">top 25 by value</span>}>Item-level forecast</SectionTitle>
+            <SectionTitle right={<span className="text-xs text-ink-3">top {INSIGHTS_TOP_ROWS} by value</span>}>Item-level forecast</SectionTitle>
             <div className="-mx-4 overflow-x-auto px-4">
               <table className="w-full min-w-[34rem] text-sm">
                 <thead>
@@ -118,7 +122,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
                   </tr>
                 </thead>
                 <tbody className="tabular">
-                  {agg.rows.slice(0, 25).map((r) => {
+                  {agg.rows.slice(0, INSIGHTS_TOP_ROWS).map((r) => {
                     const ch = pctChange(r.units_7d, r.baseline_7d);
                     return (
                       <tr key={r.sku_id} className="border-b border-line last:border-0">
@@ -147,7 +151,7 @@ export default async function Insights({ searchParams }: { searchParams: Promise
           </Card>
 
           <p className="mt-4 flex items-start gap-2 text-xs text-ink-3">
-            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Anonymised · min {MIN_SHOPS_FOR_INSIGHTS} shops · no names, khata or prices
+            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Anonymised · only shops that opted in · min {MIN_SHOPS_FOR_INSIGHTS} shops per item · no names, khata or prices
           </p>
         </>
       )}

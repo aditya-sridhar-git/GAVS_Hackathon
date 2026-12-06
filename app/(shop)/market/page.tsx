@@ -5,15 +5,15 @@ import { DealActions, PublishListing, RequestDeal, WithdrawListing } from "@/com
 import { TransportButton } from "@/components/transport";
 import { Badge, Card, Empty, SectionTitle } from "@/components/ui";
 import { getStore } from "@/lib/db";
+import { t, tn, type Key } from "@/lib/i18n";
 import { loadMarket } from "@/lib/marketplace";
 import { requireShop } from "@/lib/session";
-import type { ListingReason, MarketDeal } from "@/lib/types";
+import type { Lang, MarketDeal } from "@/lib/types";
 import { inr } from "@/lib/util";
 import { shortCode } from "@/lib/wa-reply";
 
-const km = (d: number | null) => (d === null ? "same area" : d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1)} km`);
-const reasonLabel: Record<ListingReason, string> = { near_expiry: "near expiry", slow: "slow mover", dead: "not selling", manual: "listed" };
-const expiryText = (d: number | null) => (d === null ? null : d <= 7 ? `${d}d to expiry` : `exp. in ${d}d`);
+const km = (d: number | null, L: Lang) => (d === null ? t("sameArea", L) : d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1)} km`);
+const expiryText = (d: number | null, L: Lang) => (d === null ? null : t(d <= 7 ? "dToExpiry" : "expInD", L, { n: d }));
 
 export default async function MarketPage() {
   const shop = await requireShop();
@@ -25,15 +25,17 @@ export default async function MarketPage() {
   const asked = new Set(m.outgoing.map((d) => d.listing_id));
   const others = m.listings.filter((l) => !recommendedIds.has(l.id) && !asked.has(l.id));
   const myActive = m.myListings.filter((l) => l.status === "active");
+  const L = shop.language;
+  const hi = L === "hi";
 
   if (!shop.open_to_joint_orders) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Neighbour market</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("marketTitle", L)}</h1>
         <Card className="space-y-3 text-center">
-          <p className="text-ink-2">The market is off for your shop. Turn on “Work with neighbour shops” to buy and sell spare stock nearby.</p>
+          <p className="text-ink-2">{t("marketOff", L)}</p>
           <Link href="/settings" className="text-sm font-semibold text-brand">
-            Open settings →
+            {t("openSettings", L)}
           </Link>
         </Card>
       </div>
@@ -44,17 +46,19 @@ export default async function MarketPage() {
     <div className="space-y-4">
       <div className="rise flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight">Neighbour market</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("marketTitle", L)}</h1>
           <p className="flex items-center gap-1 text-sm text-ink-3">
             <MapPin className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">
-              {m.neighbours.length} shop{m.neighbours.length === 1 ? "" : "s"} {shop.lat !== null ? `within ${shop.market_radius_km} km` : "in your area"}
+              {shop.lat !== null
+                ? tn(m.neighbours.length, "shopWithin", "shopsWithin", L, { r: shop.market_radius_km })
+                : tn(m.neighbours.length, "shopInArea", "shopsInArea", L)}
             </span>
           </p>
         </div>
         {saving > 0 && (
           <div className="shrink-0 text-right">
-            <div className="text-xs text-ink-3">You could save</div>
+            <div className="text-xs text-ink-3">{t("youCouldSave", L)}</div>
             <div className="tabular text-lg font-semibold text-good-text">{inr(saving)}</div>
           </div>
         )}
@@ -62,18 +66,18 @@ export default async function MarketPage() {
 
       {m.incoming.length > 0 && (
         <Card delay={40}>
-          <SectionTitle icon={ArrowDownLeft} right={<Badge tone="warning">{m.incoming.length} waiting</Badge>}>
-            Requests for your stock
+          <SectionTitle icon={ArrowDownLeft} right={<Badge tone="warning">{t("waitingN", L, { n: m.incoming.length })}</Badge>}>
+            {t("requestsForStock", L)}
           </SectionTitle>
           <ul className="space-y-2">
             {m.incoming.map((d) => (
               <li key={d.id} className="space-y-2.5 rounded-2xl bg-surface-2 p-3">
-                <DealLine deal={d} who={`${name(d.buyer_shop_id)} wants`} />
+                <DealLine deal={d} who={t("wants", L, { x: name(d.buyer_shop_id) })} L={L} />
                 <div className="-ml-2 flex flex-wrap">
-                  <DirectionsButton shopId={d.buyer_shop_id} shopName={name(d.buyer_shop_id)} />
-                  <TransportButton dealId={d.id} />
+                  <DirectionsButton shopId={d.buyer_shop_id} shopName={name(d.buyer_shop_id)} label={t("directions", L)} />
+                  <TransportButton dealId={d.id} lang={L} />
                 </div>
-                <DealActions dealId={d.id} role="seller" />
+                <DealActions dealId={d.id} role="seller" lang={L} />
               </li>
             ))}
           </ul>
@@ -81,11 +85,11 @@ export default async function MarketPage() {
       )}
 
       <Card delay={80}>
-        <SectionTitle icon={Sparkles} right={m.recommendations.length > 0 && <Badge tone="good">save {inr(saving)}</Badge>}>
-          Deals for you
+        <SectionTitle icon={Sparkles} right={m.recommendations.length > 0 && <Badge tone="good">{t("saveX", L, { x: inr(saving) })}</Badge>}>
+          {t("dealsForYouTitle", L)}
         </SectionTitle>
         {m.recommendations.length === 0 ? (
-          <Empty>{m.neighbours.length ? "No nearby listings you'd sell in time right now" : "No shops nearby yet. Try a bigger radius in Settings."}</Empty>
+          <Empty>{t(m.neighbours.length ? "noDealsInTime" : "noShopsNearby", L)}</Empty>
         ) : (
           <ul className="space-y-2">
             {m.recommendations.slice(0, 8).map((r) => (
@@ -94,11 +98,11 @@ export default async function MarketPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate font-medium">{r.listing.name}</span>
-                      <Code id={r.listing.id} />
+                      <Code id={r.listing.id} L={L} />
                     </div>
                     <div className="truncate text-xs text-ink-3">
-                      {r.seller_name} · {km(r.distance_km)}
-                      {expiryText(r.days_to_expiry) && ` · ${expiryText(r.days_to_expiry)}`}
+                      {r.seller_name} · {km(r.distance_km, L)}
+                      {expiryText(r.days_to_expiry, L) && ` · ${expiryText(r.days_to_expiry, L)}`}
                     </div>
                   </div>
                   <div className="shrink-0 text-right">
@@ -106,17 +110,18 @@ export default async function MarketPage() {
                       {inr(r.listing.unit_price, { decimals: 2 })}
                       <span className="ml-1 text-xs font-normal text-ink-3 line-through">{inr(r.my_unit_cost, { decimals: 2 })}</span>
                     </div>
-                    <div className="text-xs font-medium text-good-text">−{r.pct_off}% · save {inr(r.saving)}</div>
+                    <div className="text-xs font-medium text-good-text">{t("pctSave", L, { p: r.pct_off, x: inr(r.saving) })}</div>
+                    {r.delivery_est !== null && <div className="text-[11px] text-ink-3">{t("afterDelivery", L, { x: inr(r.delivery_est) })}</div>}
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <p className="max-w-[65ch] text-xs leading-relaxed text-ink-2">{r.why}</p>
+                  <p className="max-w-[65ch] text-xs leading-relaxed text-ink-2">{hi ? r.why_hi : r.why}</p>
                   <div className="-ml-2.5 flex flex-wrap">
-                    <DirectionsButton shopId={r.listing.seller_shop_id} shopName={r.seller_name} />
-                    <TransportButton listingId={r.listing.id} qty={r.suggested_qty} />
+                    <DirectionsButton shopId={r.listing.seller_shop_id} shopName={r.seller_name} label={t("directions", L)} />
+                    <TransportButton listingId={r.listing.id} qty={r.suggested_qty} lang={L} />
                   </div>
                 </div>
-                <RequestDeal listingId={r.listing.id} suggested={r.suggested_qty} max={r.listing.qty_available} unitPrice={r.listing.unit_price} />
+                <RequestDeal listingId={r.listing.id} suggested={r.suggested_qty} max={r.listing.qty_available} unitPrice={r.listing.unit_price} lang={L} />
               </li>
             ))}
           </ul>
@@ -125,16 +130,16 @@ export default async function MarketPage() {
 
       {m.outgoing.length > 0 && (
         <Card delay={120}>
-          <SectionTitle icon={ArrowUpRight}>Your requests</SectionTitle>
+          <SectionTitle icon={ArrowUpRight}>{t("yourRequests", L)}</SectionTitle>
           <ul className="space-y-2">
             {m.outgoing.map((d) => (
               <li key={d.id} className="space-y-2.5 rounded-2xl bg-surface-2 p-3">
-                <DealLine deal={d} who={`From ${name(d.seller_shop_id)}`} />
+                <DealLine deal={d} who={t("fromShop", L, { x: name(d.seller_shop_id) })} L={L} />
                 <div className="-ml-2 flex flex-wrap">
-                  <DirectionsButton shopId={d.seller_shop_id} shopName={name(d.seller_shop_id)} />
-                  <TransportButton dealId={d.id} />
+                  <DirectionsButton shopId={d.seller_shop_id} shopName={name(d.seller_shop_id)} label={t("directions", L)} />
+                  <TransportButton dealId={d.id} lang={L} />
                 </div>
-                <DealActions dealId={d.id} role="buyer" />
+                <DealActions dealId={d.id} role="buyer" lang={L} />
               </li>
             ))}
           </ul>
@@ -142,9 +147,9 @@ export default async function MarketPage() {
       )}
 
       <Card delay={160}>
-        <SectionTitle icon={Tag}>Sell your spare stock</SectionTitle>
+        <SectionTitle icon={Tag}>{t("sellSpare", L)}</SectionTitle>
         {m.suggestions.length === 0 ? (
-          <Empty>Nothing stuck on your shelves right now</Empty>
+          <Empty>{t("nothingStuck", L)}</Empty>
         ) : (
           <ul className="space-y-2">
             {m.suggestions.slice(0, 6).map((s) => {
@@ -154,19 +159,21 @@ export default async function MarketPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="truncate font-medium">{s.name}</div>
-                      <div className="text-xs text-ink-3">{s.why}</div>
+                      <div className="text-xs text-ink-3">{hi ? s.why_hi : s.why}</div>
                     </div>
-                    <Badge tone={s.reason === "near_expiry" ? "warning" : "neutral"}>{reasonLabel[s.reason]}</Badge>
+                    <Badge tone={s.reason === "near_expiry" ? "warning" : "neutral"}>{t(`reason_${s.reason}` as Key, L)}</Badge>
                   </div>
                   <p className="text-xs text-ink-2">
                     {s.likely_buyers.length
-                      ? `${s.likely_buyers.length > 1 ? `${s.likely_buyers.length} shops nearby sell` : "A shop nearby sells"} this faster: ${s.likely_buyers
-                          .slice(0, 2)
-                          .map((b) => `${b.shop_name} (${km(b.distance_km)})`)
-                          .join(", ")}`
-                      : "No nearby shop sells this much faster yet; listing makes it visible."}
+                      ? tn(s.likely_buyers.length, "oneSellsFaster", "manySellFaster", L, {
+                          x: s.likely_buyers
+                            .slice(0, 2)
+                            .map((b) => `${b.shop_name} (${km(b.distance_km, L)})`)
+                            .join(", "),
+                        })
+                      : t("noneFaster", L)}
                   </p>
-                  <PublishListing skuId={s.sku_id} qty={s.qty} maxQty={stock} unitPrice={s.unit_price} unitCost={s.unit_cost} />
+                  <PublishListing skuId={s.sku_id} qty={s.qty} maxQty={stock} unitPrice={s.unit_price} unitCost={s.unit_cost} lang={L} />
                 </li>
               );
             })}
@@ -176,21 +183,21 @@ export default async function MarketPage() {
 
       {myActive.length > 0 && (
         <Card delay={200}>
-          <SectionTitle icon={StoreIcon}>Your listings</SectionTitle>
+          <SectionTitle icon={StoreIcon}>{t("yourListings", L)}</SectionTitle>
           <ul className="space-y-1">
             {myActive.map((l) => (
               <li key={l.id} className="flex items-center gap-3 rounded-xl px-1 py-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="truncate text-sm font-medium">{l.name}</span>
-                    <Code id={l.id} />
+                    <Code id={l.id} L={L} />
                   </div>
                   <div className="tabular text-xs text-ink-3">
-                    {l.qty_available} left · {inr(l.unit_price, { decimals: 2 })} each
-                    {l.expiry_date && ` · exp. ${l.expiry_date}`}
+                    {t("leftEach", L, { n: l.qty_available, x: inr(l.unit_price, { decimals: 2 }) })}
+                    {l.expiry_date && ` · ${t("expOn", L, { d: l.expiry_date })}`}
                   </div>
                 </div>
-                <WithdrawListing listingId={l.id} />
+                <WithdrawListing listingId={l.id} lang={L} />
               </li>
             ))}
           </ul>
@@ -202,9 +209,9 @@ export default async function MarketPage() {
           <details>
             <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[15px] font-semibold">
               <span className="flex items-center gap-2">
-                <PackageOpen className="h-4 w-4 text-ink-3" /> All listings nearby
+                <PackageOpen className="h-4 w-4 text-ink-3" /> {t("allListings", L)}
               </span>
-              <span className="text-xs font-normal text-ink-3">{others.length} more</span>
+              <span className="text-xs font-normal text-ink-3">{t("nMore", L, { n: others.length })}</span>
             </summary>
             <ul className="mt-3 space-y-2">
               {others.map((l) => (
@@ -213,22 +220,22 @@ export default async function MarketPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span className="truncate text-sm font-medium">{l.name}</span>
-                        <Code id={l.id} />
+                        <Code id={l.id} L={L} />
                       </div>
                       <div className="truncate text-xs text-ink-3">
-                        {l.seller_name} · {km(l.distance_km)} · {l.qty_available} available
-                        {l.expiry_date && ` · exp. ${l.expiry_date}`}
+                        {l.seller_name} · {km(l.distance_km, L)} · {t("available", L, { n: l.qty_available })}
+                        {l.expiry_date && ` · ${t("expOn", L, { d: l.expiry_date })}`}
                       </div>
                     </div>
                     <div className="shrink-0 text-right">
                       <div className="tabular text-sm font-semibold">{inr(l.unit_price, { decimals: 2 })}</div>
                       <div className="-mr-2 flex flex-wrap justify-end">
-                        <DirectionsButton shopId={l.seller_shop_id} shopName={l.seller_name} />
-                        <TransportButton listingId={l.id} qty={1} />
+                        <DirectionsButton shopId={l.seller_shop_id} shopName={l.seller_name} label={t("directions", L)} />
+                        <TransportButton listingId={l.id} qty={1} lang={L} />
                       </div>
                     </div>
                   </div>
-                  <RequestDeal listingId={l.id} suggested={1} max={l.qty_available} unitPrice={l.unit_price} />
+                  <RequestDeal listingId={l.id} suggested={1} max={l.qty_available} unitPrice={l.unit_price} lang={L} />
                 </li>
               ))}
             </ul>
@@ -238,7 +245,7 @@ export default async function MarketPage() {
 
       {m.pastDeals.length > 0 && (
         <Card delay={280}>
-          <SectionTitle icon={History}>Past deals</SectionTitle>
+          <SectionTitle icon={History}>{t("pastDeals", L)}</SectionTitle>
           <ul className="space-y-1">
             {m.pastDeals.map((d) => {
               const bought = d.buyer_shop_id === shop.id;
@@ -246,24 +253,20 @@ export default async function MarketPage() {
                 <li key={d.id} className="flex items-center justify-between gap-3 rounded-xl px-1 py-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="truncate text-sm">
-                        {bought ? "Bought" : "Sold"} {d.qty} × {d.name}
-                      </span>
-                      <Code id={d.id} />
+                      <span className="truncate text-sm">{t(bought ? "boughtX" : "soldX", L, { q: d.qty, x: d.name })}</span>
+                      <Code id={d.id} L={L} />
                     </div>
-                    <div className="truncate text-xs text-ink-3">
-                      {bought ? "from" : "to"} {name(bought ? d.seller_shop_id : d.buyer_shop_id)}
-                    </div>
+                    <div className="truncate text-xs text-ink-3">{t(bought ? "fromX" : "toX", L, { x: name(bought ? d.seller_shop_id : d.buyer_shop_id) })}</div>
                     {d.status === "accepted" && (
                       <div className="-ml-2.5 flex flex-wrap">
-                        <DirectionsButton shopId={bought ? d.seller_shop_id : d.buyer_shop_id} shopName={name(bought ? d.seller_shop_id : d.buyer_shop_id)} label={bought ? "Directions to pick up" : "Directions"} />
-                        <TransportButton dealId={d.id} accepted booked={d.transport} />
+                        <DirectionsButton shopId={bought ? d.seller_shop_id : d.buyer_shop_id} shopName={name(bought ? d.seller_shop_id : d.buyer_shop_id)} label={t(bought ? "directionsPickup" : "directions", L)} />
+                        <TransportButton dealId={d.id} accepted booked={d.transport} lang={L} />
                       </div>
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <span className="tabular text-sm">{inr(d.total)}</span>
-                    <Badge tone={d.status === "accepted" ? "good" : "neutral"}>{d.status}</Badge>
+                    <Badge tone={d.status === "accepted" ? "good" : "neutral"}>{t(`deal_${d.status}` as Key, L)}</Badge>
                   </div>
                 </li>
               );
@@ -275,7 +278,7 @@ export default async function MarketPage() {
   );
 }
 
-function DealLine({ deal, who }: { deal: MarketDeal; who: string }) {
+function DealLine({ deal, who, L }: { deal: MarketDeal; who: string; L: Lang }) {
   return (
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
@@ -283,10 +286,10 @@ function DealLine({ deal, who }: { deal: MarketDeal; who: string }) {
           <span className="truncate text-sm font-medium">
             {deal.qty} × {deal.name}
           </span>
-          <Code id={deal.id} />
+          <Code id={deal.id} L={L} />
         </div>
         <div className="truncate text-xs text-ink-3">
-          {who} · {inr(deal.unit_price, { decimals: 2 })} each
+          {who} · {t("each", L, { x: inr(deal.unit_price, { decimals: 2 }) })}
         </div>
       </div>
       <div className="tabular shrink-0 font-semibold">{inr(deal.total)}</div>
@@ -294,11 +297,11 @@ function DealLine({ deal, who }: { deal: MarketDeal; who: string }) {
   );
 }
 
-/** The same short code the WhatsApp bot uses, so the app and the chat name the same deal. */
-function Code({ id }: { id: string }) {
+/** The same short code the WhatsApp/Telegram bot uses, labelled so it doesn't read as stray text. */
+function Code({ id, L }: { id: string; L: Lang }) {
   return (
-    <span className="tabular shrink-0 rounded-md bg-surface-3 px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-ink-3" title="Code used on WhatsApp">
-      {shortCode(id)}
+    <span className="tabular shrink-0 rounded-md bg-surface-3 px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-ink-3" title={t("waCodeTitle", L)}>
+      {t("waCode", L, { c: shortCode(id) })}
     </span>
   );
 }
