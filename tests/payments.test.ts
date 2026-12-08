@@ -328,12 +328,6 @@ describe("the buyer cancels an unpaid order", () => {
     await expect(decideDeal(store, BUYER, deal.id, "cancel", LATER)).rejects.toThrow(/vehicle/);
     expect((await store.getDeal(deal.id))!.status).toBe("accepted");
   });
-
-  it("can't be done by the seller", async () => {
-    const { deal } = await acceptedOrder();
-    await expect(decideDeal(store, SELLER, deal.id, "cancel", LATER)).rejects.toMatchObject({ code: "not_allowed" });
-    expect((await store.getDeal(deal.id))!.status).toBe("accepted");
-  });
 });
 
 describe("a request that ends before acceptance", () => {

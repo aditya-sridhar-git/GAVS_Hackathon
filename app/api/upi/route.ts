@@ -13,8 +13,13 @@ export async function PATCH(req: Request) {
   if ("error" in s) return s.error;
   try {
     const { upi, password } = Body.parse(await req.json());
-    const saved = await setShopUpi(getStore(), s.shop.id, await currentUserId(), { upi, password }, new Date(), { notify: notifyOwner });
-    return Response.json({ upi_id: saved });
+    // The screen only says a message went out if one did (the shop may have no linked chat).
+    let notified = false;
+    const notify = async (...args: Parameters<typeof notifyOwner>) => {
+      notified = !!(await notifyOwner(...args));
+    };
+    const saved = await setShopUpi(getStore(), s.shop.id, await currentUserId(), { upi, password }, new Date(), { notify });
+    return Response.json({ upi_id: saved, notified });
   } catch (e) {
     return errorResponse(e);
   }

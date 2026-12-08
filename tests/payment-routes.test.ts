@@ -120,7 +120,7 @@ describe("PATCH /api/upi", () => {
     expect((await getStore().getShop("shop-real"))!.upi_id).toBeNull();
     const ok = await setUpi(patch({ upi: "Real.Test@demoupi", password: "right password" }));
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toEqual({ upi_id: "real.test@demoupi" });
+    expect(await ok.json()).toEqual({ upi_id: "real.test@demoupi", notified: false });
     expect((await getStore().getShop("shop-real"))!.upi_id).toBe("real.test@demoupi");
   });
 

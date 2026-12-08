@@ -268,7 +268,8 @@ export async function loadMarket(store: Store, shop: Shop, now: Date = new Date(
   const snaps = await nearbySnapshots(store, shop, now);
   const me = snaps.find((s) => s.shop.id === shop.id);
   if (!me) return null;
-  const neighbours = snaps.filter((s) => s.shop.id !== shop.id);
+  // Anyone can run a demo shop, so demo and real shops never see or trade with each other.
+  const neighbours = snaps.filter((s) => s.shop.id !== shop.id && s.shop.is_demo === me.shop.is_demo);
   const sellers = new Map(neighbours.map((n) => [n.shop.id, { name: n.shop.name, distance_km: n.distance_km }]));
   await Promise.all([shop.id, ...sellers.keys()].map((id) => sweepHolds(store, id, now).catch((e) => console.error("hold sweep failed", id, e))));
   const [theirs, mine, deals, allShops] = await Promise.all([
@@ -288,7 +289,7 @@ export async function loadMarket(store: Store, shop: Shop, now: Date = new Date(
     listings: live.map((l) => ({ ...l, seller_name: sellers.get(l.seller_shop_id)!.name, distance_km: sellers.get(l.seller_shop_id)!.distance_km })),
     myListings: myLive.filter((l) => l.status === "active" || Date.parse(l.created_at) >= now.getTime() - 7 * DAY_MS),
     recommendations: recommendDeals(me, live, sellers, now).filter((r) => !alreadyAsked.has(r.listing.id)),
-    suggestions: suggestListings(me, snaps, myLive),
+    suggestions: suggestListings(me, [me, ...neighbours], myLive),
     incoming: deals.filter((d) => d.seller_shop_id === shop.id && d.status === "requested"),
     outgoing,
     pastDeals: deals.filter((d) => d.status !== "requested").slice(0, 15),
@@ -487,8 +488,11 @@ export async function requestDeal(store: Store, buyerShopId: string, listingId: 
   if (l.seller_shop_id === buyerShopId) throw new GuardrailError("You can't buy your own listing", "not_allowed");
   const seller = await store.getShop(l.seller_shop_id);
   if (!seller || !isNeighbour(snap.shop, seller)) throw new GuardrailError("This shop is outside your market radius", "not_allowed");
-  // Anyone can open a demo shop, so it must not tie up a real shop's stock or see its UPI ID.
-  if (snap.shop.is_demo && !seller.is_demo) throw new GuardrailError("Demo shops can't buy from real shops. Sign up your own shop to buy this.", "not_allowed");
+  // Anyone can open a demo shop: it must not tie up a real shop's stock or see its UPI ID, and a
+  // real shop must not be asked to pay one.
+  if (snap.shop.is_demo !== seller.is_demo) {
+    throw new GuardrailError(snap.shop.is_demo ? "Demo shops can't buy from real shops. Sign up your own shop to buy this." : "That's a demo shop's listing; there's no real seller behind it.", "not_allowed");
+  }
   const q = checkQty(qty, l.qty_available, l.name);
 
   const deals = await store.listDeals(buyerShopId);
@@ -576,9 +580,10 @@ export async function decideDeal(
   const deal = await store.getDeal(dealId);
   if (!deal || (deal.seller_shop_id !== shopId && deal.buyer_shop_id !== shopId)) throw new GuardrailError("Deal not found", "not_allowed");
   const mustBe = action === "cancel" ? deal.buyer_shop_id : deal.seller_shop_id;
-  if (shopId !== mustBe) throw new GuardrailError(action === "cancel" ? "Only the buyer can cancel a request" : "Only the seller can accept or decline", "not_allowed");
-  // An accepted order the buyer hasn't paid for can still be called off by the buyer.
-  if (action === "cancel" && deal.status === "accepted") return withShopLock(deal.buyer_shop_id, () => withDealLock(deal.id, () => cancelAcceptedDeal(store, deal.id, now)));
+  // An accepted order nobody has paid for can be called off by either side.
+  const releasing = action === "cancel" && deal.status === "accepted";
+  if (!releasing && shopId !== mustBe) throw new GuardrailError(action === "cancel" ? "Only the buyer can cancel a request" : "Only the seller can accept or decline", "not_allowed");
+  if (releasing) return withShopLock(deal.buyer_shop_id, () => withDealLock(deal.id, () => cancelAcceptedDeal(store, deal.id, shopId, now)));
   if (deal.status !== "requested") throw new GuardrailError(`This request was already ${deal.status}`, "bad_transition");
   if (holdExpired(deal, now)) {
     await sweepHolds(store, deal.seller_shop_id, now);
@@ -693,11 +698,18 @@ async function acceptDeal(store: Store, deal: MarketDeal, now: Date, onDeclined?
  * any payment is claimed or confirmed (that's a dispute: Report a problem) or while a vehicle is
  * booked (cancel it first, so the porter isn't left with a job and no order).
  */
-async function cancelAcceptedDeal(store: Store, dealId: string, now: Date): Promise<MarketDeal> {
+async function cancelAcceptedDeal(store: Store, dealId: string, byShopId: string, now: Date): Promise<MarketDeal> {
   const deal = await store.getDeal(dealId);
   if (!deal || deal.status !== "accepted") throw new GuardrailError("This order can't be cancelled now", "bad_transition");
   if (deal.transport?.status === "booked") throw new GuardrailError("A vehicle is booked for this order. Cancel the vehicle first.", "bad_transition");
   const payments = await store.listPayments({ dealId });
+  // No payment row means the order predates in-app payments and its stock already moved.
+  if (!payments.length) throw new GuardrailError("This order can't be cancelled now", "bad_transition");
+  // The seller can't drop an order the buyer ever said they paid: the money may really have left.
+  if (byShopId !== deal.buyer_shop_id) {
+    const logs = await Promise.all(payments.map((p) => store.listPaymentEvents(p.id)));
+    if (logs.flat().some((e) => e.to_status === "claimed")) throw new GuardrailError("The buyer said they paid, so you can't cancel this. Sort it out with them, or use Report a problem.", "bad_transition");
+  }
   if (deal.stock_moved || payments.some((p) => p.status === "claimed" || p.status === "confirmed")) {
     throw new GuardrailError("You've already marked this as paid, so it can't be cancelled here. Use Report a problem if something is wrong.", "bad_transition");
   }
@@ -705,7 +717,7 @@ async function cancelAcceptedDeal(store: Store, dealId: string, now: Date): Prom
   if (!(await store.updateDeal(deal.id, { status: "cancelled", decided_at: at }, "accepted"))) throw new GuardrailError("This order just changed. Reload and try again.", "bad_transition");
   if (deal.order_id) await store.updateOrder(deal.order_id, { status: "cancelled" }, "approved");
   await returnHold(store, deal);
-  await cancelPendingPayments(store, deal.id, { kind: "shop", id: deal.buyer_shop_id }, at);
+  await cancelPendingPayments(store, deal.id, { kind: "shop", id: byShopId }, at);
   return { ...deal, status: "cancelled", decided_at: at };
 }
 

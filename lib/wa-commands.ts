@@ -58,7 +58,7 @@ export interface CommandContext {
   fetchImpl?: typeof fetch;
   /** Tell the other shop. Best effort; injected so tests don't need Twilio. */
   notify?: {
-    deal(deal: MarketDeal, event: "requested" | "accepted" | "declined" | "cancelled"): Promise<void>;
+    deal(deal: MarketDeal, event: "requested" | "accepted" | "declined" | "cancelled" | "released"): Promise<void>;
     transport(deal: MarketDeal, booking: TransportBooking, event: "booked" | "cancelled"): Promise<void>;
     pledge?(p: JointProposal, fromName: string, skuId: string, qty: number): Promise<void>;
   };
@@ -267,12 +267,18 @@ function bookingText(bk: TransportBooking, v: TransportView, l: Lang, verified: 
 // Alerts (built here so they carry the same buttons; sent by lib/market-notify.ts)
 // ---------------------------------------------------------------------------
 
-export function dealAlert(deal: MarketDeal, event: "requested" | "accepted" | "declined" | "cancelled", recipient: Shop, otherName: string): WaReply {
+export function dealAlert(deal: MarketDeal, event: "requested" | "accepted" | "declined" | "cancelled" | "released", recipient: Shop, otherName: string): WaReply {
   const l = { hi: recipient.language === "hi" };
   const what = `${deal.qty} × ${deal.name} (${inr(deal.total)})`;
   if (event === "cancelled") {
     return {
       text: say(l, `↩️ ${otherName} cancelled their order for ${what} before paying. The units are back on your listing.`, `↩️ ${otherName} ne ${what} ka order payment se pehle cancel kiya. Maal wapas aapki listing par hai.`),
+      buttons: [b("MYDEALS", say(l, "My deals", "Mere deals"))],
+    };
+  }
+  if (event === "released") {
+    return {
+      text: say(l, `↩️ ${otherName} cancelled your unpaid order for ${what}. Don't pay for it.`, `↩️ ${otherName} ne aapka ${what} ka order cancel kar diya. Iske paise na bhejein.`),
       buttons: [b("MYDEALS", say(l, "My deals", "Mere deals"))],
     };
   }
@@ -294,6 +300,14 @@ export function dealAlert(deal: MarketDeal, event: "requested" | "accepted" | "d
 }
 
 /** To the shop that didn't book. The seller is at pickup, so they get the OTP. */
+export function porterDeclinedAlert(deal: MarketDeal, bk: TransportBooking, recipient: Shop): WaReply {
+  const l = { hi: recipient.language === "hi" };
+  return {
+    text: say(l, `🚚 ${bk.driver.name} can't do the delivery of ${deal.qty} × ${deal.name}. No vehicle is booked now.`, `🚚 ${bk.driver.name} ${deal.qty} × ${deal.name} ki delivery nahi kar payenge. Ab koi gaadi book nahi hai.`),
+    buttons: [b(`VAN ${shortCode(deal.id)}`, say(l, "Book vehicle", "Gaadi book karein"))],
+  };
+}
+
 export function transportAlert(deal: MarketDeal, bk: TransportBooking, event: "booked" | "cancelled", recipient: Shop, bookerName: string, now: Date = new Date()): WaReply {
   const l = { hi: recipient.language === "hi" };
   const c = shortCode(deal.id);
@@ -494,10 +508,10 @@ async function run(store: Store, shop: Shop, cmd: Command, ctx: CommandContext, 
       const autoDeclined: MarketDeal[] = [];
       const done = await decideDeal(store, shop.id, d.id, action, now, (x) => autoDeclined.push(x));
       if (action !== "cancel") await ctx.notify?.deal(done, action === "accept" ? "accepted" : "declined");
-      else if (done.order_id) await ctx.notify?.deal(done, "cancelled");
+      else if (done.order_id) await ctx.notify?.deal(done, shop.id === done.seller_shop_id ? "released" : "cancelled");
       for (const x of autoDeclined) await ctx.notify?.deal(x, "declined");
       const names = new Map((await store.listShops()).map((s) => [s.id, s.name]));
-      const other = names.get(action === "cancel" ? done.seller_shop_id : done.buyer_shop_id) ?? "the other shop";
+      const other = names.get(shop.id === done.buyer_shop_id ? done.seller_shop_id : done.buyer_shop_id) ?? "the other shop";
       const what = `${done.qty} × ${done.name}`;
       if (action === "accept") {
         return {
@@ -510,6 +524,7 @@ async function run(store: Store, shop: Shop, cmd: Command, ctx: CommandContext, 
         };
       }
       if (action === "decline") return { text: say(l, `Declined ${other}'s request for ${what}.`, `${other} ki ${what} ki request mana ki.`), buttons: [b("MYDEALS", say(l, "My deals", "Mere deals"))] };
+      if (shop.id === done.seller_shop_id) return { text: say(l, `Cancelled ${other}'s unpaid order for ${what}.`, `${other} ka ${what} ka order cancel kiya.`), buttons: [b("MYDEALS", say(l, "My deals", "Mere deals"))] };
       return { text: say(l, `Cancelled your request for ${what}.`, `${what} ki request hata di.`), buttons: [b("DEALS", "Market")] };
     }
 

@@ -24,6 +24,8 @@ export interface PaymentView {
   details_missing: boolean;
   /** The payee's UPI ID is now different from the one on this order: warn before paying. */
   upi_changed: boolean;
+  /** The UTR of a claim the payee answered "Not received", until the payer claims again. */
+  rejected_utr: string | null;
   events: PaymentEvent[];
 }
 
@@ -61,6 +63,9 @@ export async function paymentsForDeal(store: Store, viewer: PaymentActor, dealId
       const waiting_for = p.status !== "pending" ? null : status === "requested" ? "Wait for the seller to accept before paying." : status !== "accepted" ? `This order was ${status}.` : null;
       // A payer gets the UPI ID only while there is something to pay (or they have paid it).
       const hidden = role === "payer" && (status !== "accepted" || p.status === "cancelled");
+      const events = await store.listPaymentEvents(p.id);
+      const last = [...events].reverse().find((e) => e.from_status !== e.to_status);
+      const rejected_utr = role === "payer" && p.status === "pending" && last?.from_status === "claimed" && last.to_status === "pending" ? last.utr : null;
       return {
         payment: hidden ? { ...p, payee_upi: null } : p,
         role,
@@ -68,11 +73,23 @@ export async function paymentsForDeal(store: Store, viewer: PaymentActor, dealId
         waiting_for: role === "payer" ? waiting_for : null,
         details_missing,
         upi_changed,
-        events: await store.listPaymentEvents(p.id),
+        rejected_utr,
+        events,
       };
     }),
   );
   return { deal: publicDeal, payments };
+}
+
+/**
+ * Accepted orders where money this shop pays or receives is still unsettled. Found through the
+ * payments, so an order can't drop off the screen because newer deals came in.
+ */
+export async function openOrders(store: Store, shopId: string): Promise<MarketDeal[]> {
+  const mine = (await Promise.all([store.listPayments({ payer: shopId }), store.listPayments({ payee: { kind: "shop", id: shopId } })])).flat();
+  const ids = [...new Set(mine.filter((p) => p.status === "pending" || p.status === "claimed").map((p) => p.deal_id))];
+  const deals = await Promise.all(ids.map((id) => store.getDeal(id)));
+  return deals.filter((d): d is MarketDeal => d?.status === "accepted").sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
 export interface PaymentChip {

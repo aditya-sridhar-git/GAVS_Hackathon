@@ -39,7 +39,7 @@ export interface SeedData {
 }
 
 /** A deal's payments, or every payment owed to one shop or porter. */
-export type PaymentFilter = { dealId: string } | { payee: { kind: "shop" | "porter"; id: string } };
+export type PaymentFilter = { dealId: string } | { payer: string } | { payee: { kind: "shop" | "porter"; id: string } };
 
 export interface ListingFilter {
   sellerIds?: string[];

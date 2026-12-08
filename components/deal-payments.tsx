@@ -28,6 +28,7 @@ export interface PaymentPanel {
   waiting_for: string | null;
   details_missing: boolean;
   upi_changed: boolean;
+  rejected_utr: string | null;
   pay_uri: string | null;
   events: { at: string; from: PaymentStatus | null; to: PaymentStatus; who: string; utr: string | null; note: string | null }[];
 }
@@ -73,7 +74,7 @@ export function DealPayments({ dealId, panels, canCancel, legacy, lang: L }: { d
 
 function Panel({ p, L }: { p: PaymentPanel; L: Lang }) {
   const { busy, error, run } = useAction();
-  const [utr, setUtr] = useState("");
+  const [utr, setUtr] = useState(p.rejected_utr ?? "");
   const digits = utr.replace(/\s/g, "");
   return (
     <Card>
@@ -105,6 +106,11 @@ function Panel({ p, L }: { p: PaymentPanel; L: Lang }) {
         {p.upi_changed && p.role === "payer" && p.status === "pending" && (
           <p className="flex items-start gap-2 border-2 border-ink bg-warning-soft p-3 text-sm">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {t("pay_changed", L, { n: p.payee_name })}
+          </p>
+        )}
+        {p.rejected_utr && (
+          <p className="flex items-start gap-2 border-2 border-ink bg-warning-soft p-3 text-sm font-medium">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {t("pay_rejected", L, { n: p.payee_name, u: p.rejected_utr })}
           </p>
         )}
         {p.waiting_for && <p className="text-ink-2">{p.waiting_for}</p>}

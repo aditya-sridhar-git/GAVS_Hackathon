@@ -3,7 +3,7 @@ import type { Store } from "./db/store";
 import { GuardrailError } from "./guardrails";
 import { upiChangedAlert } from "./payment-alerts";
 import { clearHits, isLimited, recordHit } from "./rate-limit";
-import type { Shop } from "./types";
+import type { Porter, Shop } from "./types";
 import type { WaReply } from "./wa-reply";
 import { normalizeUpi } from "./upi";
 import { uid } from "./util";
@@ -80,4 +80,11 @@ async function fillMissingPayee(store: Store, kind: "shop" | "porter", id: strin
   for (const p of await store.listPayments({ payee: { kind, id } })) {
     if (p.status === "pending" && !p.payee_upi) await store.updatePayment(p.id, { payee_upi: upi }, "pending");
   }
+}
+
+/** When a porter's UPI ID was changed in the last week (not the one given at sign-up), for a notice on their page. */
+export function recentUpiChange(porter: Pick<Porter, "created_at" | "upi_updated_at">, now: Date = new Date()): string | null {
+  const at = porter.upi_updated_at;
+  if (!at || Date.parse(at) <= Date.parse(porter.created_at)) return null;
+  return now.getTime() - Date.parse(at) < 7 * 86_400_000 ? at : null;
 }

@@ -206,7 +206,7 @@ export class MemoryStore implements Store {
   }
 
   async listPayments(f: PaymentFilter) {
-    const match = (p: MarketPayment) => ("dealId" in f ? p.deal_id === f.dealId : p.payee_kind === f.payee.kind && p.payee_id === f.payee.id);
+    const match = (p: MarketPayment) => ("dealId" in f ? p.deal_id === f.dealId : "payer" in f ? p.payer_shop_id === f.payer : p.payee_kind === f.payee.kind && p.payee_id === f.payee.id);
     return (this.d.payments ?? []).filter(match).map((p) => structuredClone(p));
   }
   async addPayment(p: MarketPayment) {

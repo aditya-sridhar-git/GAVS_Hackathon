@@ -40,8 +40,8 @@ export function upiChangedAlert(owner: Pick<Shop, "language" | "upi_id">): WaRep
   return {
     text: say(
       hi,
-      `🔐 Your UPI ID for payments was changed to ${owner.upi_id}. If this wasn't you, change your password and your UPI ID now.`,
-      `🔐 Payment ke liye aapka UPI ID badal kar ${owner.upi_id} kiya gaya. Agar yeh aapne nahi kiya, to abhi password aur UPI ID badlein.`,
+      `🔐 Your UPI ID for payments was changed to ${owner.upi_id}. If this wasn't you, set your own UPI ID again in Settings now, and ask anyone about to pay you to wait.`,
+      `🔐 Payment ke liye aapka UPI ID badal kar ${owner.upi_id} kiya gaya. Agar yeh aapne nahi kiya, to abhi Settings mein apna UPI ID dobara daalein, aur paise bhejne wale se rukne ko kahein.`,
     ),
   };
 }

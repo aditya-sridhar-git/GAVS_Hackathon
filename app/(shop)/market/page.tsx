@@ -7,7 +7,7 @@ import { Badge, Card, Empty, SectionTitle } from "@/components/ui";
 import { getStore } from "@/lib/db";
 import { t, tn, type Key } from "@/lib/i18n";
 import { loadMarket } from "@/lib/marketplace";
-import { paymentChips, type PaymentChip } from "@/lib/payments";
+import { openOrders, paymentChips, type PaymentChip } from "@/lib/payments";
 import { requireShop } from "@/lib/session";
 import type { Lang, MarketDeal } from "@/lib/types";
 import { inr } from "@/lib/util";
@@ -21,7 +21,8 @@ export default async function MarketPage() {
   const m = await loadMarket(getStore(), shop);
   if (!m) return null;
   const name = (id: string) => m.shopNames.get(id) ?? "A shop";
-  const chips = await paymentChips(getStore(), { kind: "shop", id: shop.id }, [...m.outgoing, ...m.pastDeals].map((d) => d.id));
+  const open = await openOrders(getStore(), shop.id);
+  const chips = await paymentChips(getStore(), { kind: "shop", id: shop.id }, [...open, ...m.outgoing, ...m.pastDeals].map((d) => d.id));
   const saving = m.recommendations.reduce((s, r) => s + r.saving, 0);
   const recommendedIds = new Set(m.recommendations.map((r) => r.listing.id));
   const asked = new Set(m.outgoing.map((d) => d.listing_id));
@@ -30,10 +31,26 @@ export default async function MarketPage() {
   const L = shop.language;
   const hi = L === "hi";
 
+  // Shown even with the market off: money already owed doesn't go away.
+  const unsettled = open.length > 0 && (
+    <Card>
+      <SectionTitle icon={Wallet}>{t("pay_openOrders", L)}</SectionTitle>
+      <ul className="space-y-2">
+        {open.map((d) => (
+          <li key={d.id} className="space-y-2 rounded-2xl bg-surface-2 p-3">
+            <DealLine deal={d} who={d.buyer_shop_id === shop.id ? t("fromShop", L, { x: name(d.seller_shop_id) }) : t("toX", L, { x: name(d.buyer_shop_id) })} L={L} />
+            <PayLink dealId={d.id} chips={chips.get(d.id)} L={L} />
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+
   if (!shop.open_to_joint_orders) {
     return (
       <div className="space-y-4">
         <h1 className="text-2xl font-semibold tracking-tight">{t("marketTitle", L)}</h1>
+        {unsettled}
         <Card className="space-y-3 text-center">
           <p className="text-ink-2">{t("marketOff", L)}</p>
           <Link href="/settings" className="text-sm font-semibold text-brand">
@@ -65,6 +82,8 @@ export default async function MarketPage() {
           </div>
         )}
       </div>
+
+      {unsettled}
 
       {m.incoming.length > 0 && (
         <Card delay={40}>

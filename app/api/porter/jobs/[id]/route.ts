@@ -1,6 +1,8 @@
+import { after } from "next/server";
 import { z } from "zod";
 import { getStore } from "@/lib/db";
 import { errorResponse } from "@/lib/http";
+import { notifyPorterDecline } from "@/lib/market-notify";
 import { porterProgress } from "@/lib/porters";
 import { porterOr401 } from "@/lib/session";
 import { porterDecline } from "@/lib/transport";
@@ -21,6 +23,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const dealId = (await params).id;
     const booking =
       body.action === "decline" ? await porterDecline(store, s.porter.id, dealId) : await porterProgress(store, s.porter.id, dealId, body.action, new Date(), body.action === "picked_up" ? body.otp : undefined);
+    if (body.action === "decline") {
+      const deal = await store.getDeal(dealId);
+      if (deal) after(() => notifyPorterDecline(store, deal, booking));
+    }
     return Response.json({ booking });
   } catch (e) {
     return errorResponse(e);

@@ -26,10 +26,10 @@ export function UpiSettings({ name, upiId, updatedAt, locked, lang, endpoint = "
     setBusy(true);
     setMsg(null);
     try {
-      const r = await api<{ upi_id: string }>(endpoint, { method: "PATCH", body: { upi, password } });
+      const r = await api<{ upi_id: string; notified?: boolean }>(endpoint, { method: "PATCH", body: { upi, password } });
       setUpi(r.upi_id);
       setPassword("");
-      setMsg({ ok: true, text: t("st_upiSaved", lang) });
+      setMsg({ ok: true, text: t(r.notified ? "st_upiSaved" : "st_upiSavedQuiet", lang) });
       router.refresh();
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });

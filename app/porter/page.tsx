@@ -8,6 +8,7 @@ import { paymentPanels } from "@/lib/payment-panels";
 import { paymentsForDeal } from "@/lib/payments";
 import { porterJobs } from "@/lib/porters";
 import { requirePorter } from "@/lib/session";
+import { recentUpiChange } from "@/lib/upi-settings";
 import { inr } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
@@ -21,11 +22,17 @@ export default async function PorterHome() {
   const jobs = await porterJobs(store, porter.id);
   const names = new Map((await store.listShops()).map((s) => [s.id, s.name]));
   names.set(porter.id, porter.name);
+  const changed = recentUpiChange(porter);
   const fees = new Map(await Promise.all(jobs.map(async (j) => [j.deal_id, paymentPanels(j.deal_id, (await paymentsForDeal(store, { kind: "porter", id: porter.id }, j.deal_id)).payments, names)] as const)));
 
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight">Your jobs</h1>
+      {changed && (
+        <p className="border-2 border-ink bg-warning-soft p-3 text-sm">
+          Your UPI ID was changed to <span className="font-mono font-bold break-all">{porter.upi_id}</span> on {new Date(changed).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}. If that wasn’t you, set your own ID again below now.
+        </p>
+      )}
       {!porter.upi_id && (
         <p className="border-2 border-ink bg-warning-soft p-3 text-sm">Add your UPI ID below so shops can pay your delivery fee. Until then they see “Payment details not added”.</p>
       )}

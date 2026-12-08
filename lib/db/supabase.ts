@@ -255,7 +255,8 @@ export class SupabaseStore implements Store {
   }
 
   private paymentsError(message: string): Error {
-    return /market_payments|payment_|upi_id_changes|porters/.test(message) ? new Error("Payments need the database update in supabase/migrations/0009_upi_payments.sql") : new Error(message);
+    // Only a missing table or column means the migration; anything else keeps its real cause.
+    return /schema cache|does not exist/i.test(message) ? new Error("Payments need the database update in supabase/migrations/0009_upi_payments.sql") : new Error(message);
   }
   async listPayments(f: PaymentFilter) {
     // Page through everything: a capped read would drop the newest (still pending) payments.
@@ -263,7 +264,7 @@ export class SupabaseStore implements Store {
     const out: MarketPayment[] = [];
     for (let from = 0; ; from += PAGE) {
       let q = this.db.from("market_payments").select("*");
-      q = "dealId" in f ? q.eq("deal_id", f.dealId) : q.eq("payee_kind", f.payee.kind).eq("payee_id", f.payee.id);
+      q = "dealId" in f ? q.eq("deal_id", f.dealId) : "payer" in f ? q.eq("payer_shop_id", f.payer) : q.eq("payee_kind", f.payee.kind).eq("payee_id", f.payee.id);
       const { data, error } = await q.order("created_at", { ascending: true }).order("id").range(from, from + PAGE - 1);
       if (error) throw this.paymentsError(`market_payments: ${error.message}`);
       out.push(...((data ?? []) as MarketPayment[]));

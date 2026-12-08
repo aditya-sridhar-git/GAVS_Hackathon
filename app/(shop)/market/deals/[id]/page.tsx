@@ -35,7 +35,9 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   const code = shortCode(deal.id);
 
   const panels = paymentPanels(deal.id, payments, names);
-  const unpaid = buying && (deal.status === "requested" || (deal.status === "accepted" && !deal.stock_moved && payments.every((p) => p.payment.status === "pending" || p.payment.status === "cancelled")));
+  const untouched = deal.status === "accepted" && !deal.stock_moved && payments.length > 0 && payments.every((p) => p.payment.status === "pending" || p.payment.status === "cancelled");
+  // The seller may also drop an order the buyer never said they paid.
+  const canCancel = buying ? deal.status === "requested" || untouched : untouched && payments.every((p) => p.events.every((e) => e.to_status !== "claimed"));
 
   return (
     <div className="space-y-4">
@@ -58,7 +60,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
           </div>
         </div>
       </Card>
-      <DealPayments dealId={deal.id} panels={panels} canCancel={unpaid} legacy={!payments.length && deal.status === "accepted"} lang={L} />
+      <DealPayments dealId={deal.id} panels={panels} canCancel={canCancel} legacy={!payments.length && deal.status === "accepted"} lang={L} />
     </div>
   );
 }
