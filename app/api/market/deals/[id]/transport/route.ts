@@ -24,6 +24,8 @@ const Book = z.object({
   loading_help: z.boolean().default(false),
   /** The total the owner saw; booking is refused if the fare has changed since. */
   expected_total: z.number().nonnegative().max(1_000_000),
+  /** Book this registered porter (paid by UPI) instead of the delivery provider. */
+  porter_id: z.string().max(64).optional(),
 });
 
 /** Books a vehicle for an accepted deal at the quoted, locked fare. */

@@ -98,6 +98,9 @@ describe("whatsapp market flow, by tapping only", () => {
     expect(ids(await tap(seller, `DEAL ${dealCode}`))).toEqual([`ACCEPT ${dealCode}`, `DECLINE ${dealCode}`, `ROUTE ${dealCode}`]);
     const accepted = await tap(seller, `ACCEPT ${dealCode}`);
     expect(accepted.text).toMatch(/^Ho gaya/); // Sharma's shop is set to Hindi
+    // Stock changes hands only once the seller confirms the buyer's payment.
+    expect(accepted.text).not.toMatch(/Stock update ho gaya/);
+    expect(accepted.text).toMatch(/payment/i);
     expect(alerts).toContain(`deal:accepted:${dealCode}`);
 
     // Buyer: vehicle list → book the best fit → track → cancel.

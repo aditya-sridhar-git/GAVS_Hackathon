@@ -53,7 +53,9 @@ export function generateSeed(now: Date = new Date()): SeedData {
 
   for (const base of SHOPS) {
     const r = rng(hashString(base.id + istDate(now)));
-    const shop: Shop = { ...base, is_demo: true, link_code: null, link_code_expires: null, created_at: addDays(today, -45).toISOString() };
+    // Placeholder UPI IDs on a made-up handle, so the demo can show the payment screens. Never real ones.
+    const upi_id = `${base.id.replace(/^shop-/, "")}.demo@demoupi`;
+    const shop: Shop = { ...base, is_demo: true, link_code: null, link_code_expires: null, upi_id, upi_updated_at: null, created_at: addDays(today, -45).toISOString() };
     data.shops.push(shop);
 
     const dists: Distributor[] = DISTRIBUTORS.map((d, i) => ({ ...d, id: `${shop.id}-dist-${i + 1}`, shop_id: shop.id }));

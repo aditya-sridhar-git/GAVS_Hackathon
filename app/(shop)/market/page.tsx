@@ -1,4 +1,4 @@
-import { ArrowDownLeft, ArrowUpRight, History, MapPin, PackageOpen, Sparkles, Store as StoreIcon, Tag } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, History, Wallet, MapPin, PackageOpen, Sparkles, Store as StoreIcon, Tag } from "lucide-react";
 import Link from "next/link";
 import { DirectionsButton } from "@/components/directions";
 import { DealActions, PublishListing, RequestDeal, WithdrawListing } from "@/components/market";
@@ -7,6 +7,7 @@ import { Badge, Card, Empty, SectionTitle } from "@/components/ui";
 import { getStore } from "@/lib/db";
 import { t, tn, type Key } from "@/lib/i18n";
 import { loadMarket } from "@/lib/marketplace";
+import { openOrders, paymentChips, type PaymentChip } from "@/lib/payments";
 import { requireShop } from "@/lib/session";
 import type { Lang, MarketDeal } from "@/lib/types";
 import { inr } from "@/lib/util";
@@ -20,6 +21,8 @@ export default async function MarketPage() {
   const m = await loadMarket(getStore(), shop);
   if (!m) return null;
   const name = (id: string) => m.shopNames.get(id) ?? "A shop";
+  const open = await openOrders(getStore(), shop.id);
+  const chips = await paymentChips(getStore(), { kind: "shop", id: shop.id }, [...open, ...m.outgoing, ...m.pastDeals].map((d) => d.id));
   const saving = m.recommendations.reduce((s, r) => s + r.saving, 0);
   const recommendedIds = new Set(m.recommendations.map((r) => r.listing.id));
   const asked = new Set(m.outgoing.map((d) => d.listing_id));
@@ -28,10 +31,26 @@ export default async function MarketPage() {
   const L = shop.language;
   const hi = L === "hi";
 
+  // Shown even with the market off: money already owed doesn't go away.
+  const unsettled = open.length > 0 && (
+    <Card>
+      <SectionTitle icon={Wallet}>{t("pay_openOrders", L)}</SectionTitle>
+      <ul className="space-y-2">
+        {open.map((d) => (
+          <li key={d.id} className="space-y-2 rounded-2xl bg-surface-2 p-3">
+            <DealLine deal={d} who={d.buyer_shop_id === shop.id ? t("fromShop", L, { x: name(d.seller_shop_id) }) : t("toX", L, { x: name(d.buyer_shop_id) })} L={L} />
+            <PayLink dealId={d.id} chips={chips.get(d.id)} L={L} />
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+
   if (!shop.open_to_joint_orders) {
     return (
       <div className="space-y-4">
         <h1 className="text-2xl font-semibold tracking-tight">{t("marketTitle", L)}</h1>
+        {unsettled}
         <Card className="space-y-3 text-center">
           <p className="text-ink-2">{t("marketOff", L)}</p>
           <Link href="/settings" className="text-sm font-semibold text-brand">
@@ -63,6 +82,8 @@ export default async function MarketPage() {
           </div>
         )}
       </div>
+
+      {unsettled}
 
       {m.incoming.length > 0 && (
         <Card delay={40}>
@@ -139,6 +160,7 @@ export default async function MarketPage() {
                   <DirectionsButton shopId={d.seller_shop_id} shopName={name(d.seller_shop_id)} label={t("directions", L)} />
                   <TransportButton dealId={d.id} lang={L} />
                 </div>
+                <PayLink dealId={d.id} chips={chips.get(d.id)} L={L} />
                 <DealActions dealId={d.id} role="buyer" lang={L} />
               </li>
             ))}
@@ -263,6 +285,7 @@ export default async function MarketPage() {
                         <TransportButton dealId={d.id} accepted booked={d.transport} lang={L} />
                       </div>
                     )}
+                    {d.status === "accepted" && <PayLink dealId={d.id} chips={chips.get(d.id)} L={L} />}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <span className="tabular text-sm">{inr(d.total)}</span>
@@ -294,6 +317,22 @@ function DealLine({ deal, who, L }: { deal: MarketDeal; who: string; L: Lang }) 
       </div>
       <div className="tabular shrink-0 font-semibold">{inr(deal.total)}</div>
     </div>
+  );
+}
+
+/** Each payment's status (and UTR once given), linking to the order page to pay or confirm. */
+function PayLink({ dealId, chips, L }: { dealId: string; chips: PaymentChip[] | undefined; L: Lang }) {
+  if (!chips?.length) return <p className="text-xs text-ink-3">{t("pay_old", L)}</p>;
+  return (
+    <Link href={`/market/deals/${dealId}`} className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-brand">
+      <Wallet className="h-3.5 w-3.5" /> {t("pay_open_order", L)}
+      {chips.map((c) => (
+        <Badge key={c.id} tone={c.status === "confirmed" ? "good" : c.status === "claimed" ? "warning" : c.status === "pending" ? "critical" : "neutral"}>
+          {t(c.kind === "goods" ? "pay_goods" : "pay_delivery", L)}: {t(`pay_s_${c.status}` as Key, L)}
+          {c.utr ? ` · ${c.utr}` : ""}
+        </Badge>
+      ))}
+    </Link>
   );
 }
 

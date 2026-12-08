@@ -22,6 +22,7 @@ export default async function SettingsPage() {
         telegram: telegramConfigured(),
         canReset: shop.is_demo && (store.kind === "memory" || process.env.ALLOW_DEMO_RESET === "true"),
       }}
+      upi={{ id: shop.upi_id ?? null, updated_at: shop.upi_updated_at ?? null }}
       distributors={distributors.map((d) => ({
         name: d.name,
         visits: d.visit_days.length === 7 ? t("st_daily", shop.language) : d.visit_days.map((v) => DAYS[v]).join(", ") || t("st_onCall", shop.language),

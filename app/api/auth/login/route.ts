@@ -3,7 +3,7 @@ import { DUMMY_HASH, verifyPassword } from "@/lib/auth";
 import { ensureSeeded, getStore } from "@/lib/db";
 import { errorResponse } from "@/lib/http";
 import { clearHits, clientIp, isLimited, recordHit } from "@/lib/rate-limit";
-import { setSession } from "@/lib/session";
+import { setPorterSession, setSession } from "@/lib/session";
 
 const Body = z.object({ username: z.string().trim().toLowerCase().max(64), password: z.string().max(200) });
 const WINDOW_MS = 10 * 60_000;
@@ -30,8 +30,13 @@ export async function POST(req: Request) {
       return Response.json({ error: "Wrong username or password" }, { status: 401 });
     }
     clearHits(pairKey);
+    if (user.porter_id) {
+      await setPorterSession(user.porter_id, user.id);
+      return Response.json({ ok: true, to: "/porter" });
+    }
+    if (!user.shop_id) return Response.json({ error: "Wrong username or password" }, { status: 401 });
     await setSession(user.shop_id, user.id);
-    return Response.json({ ok: true });
+    return Response.json({ ok: true, to: "/dashboard" });
   } catch (e) {
     return errorResponse(e);
   }

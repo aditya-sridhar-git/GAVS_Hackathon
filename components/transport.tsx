@@ -172,6 +172,11 @@ function TransportSheet({ url, bookUrl, onClose }: { url: string; bookUrl: strin
             )}
 
             {data && booking && data.status && <BookingView booking={booking} status={data.status} mine={data.mine} busy={busy} onCancel={() => act("DELETE")} />}
+            {data && booking?.provider === "direct" && data.mine && data.deal && (
+              <a href={`/market/deals/${data.deal.id}`} className={cn(btn.cta, "w-full")}>
+                Pay {booking.driver.name} {inr(booking.fare.total)} by UPI
+              </a>
+            )}
 
             {data && !booking && data.vehicles.length > 0 && (
               <>
@@ -211,7 +216,27 @@ function TransportSheet({ url, bookUrl, onClose }: { url: string; bookUrl: strin
                     {chosen && fare ? `Book ${chosen.label} · ${inr(fare.total)}` : "Pick a vehicle"}
                   </button>
                 )}
-                <p className="text-center text-[11px] text-ink-3">Demo booking: prices are indicative and no real vehicle is sent. Whoever books pays the fare.</p>
+                {data.bookable && data.porters.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-sm font-semibold">Porters near the seller</div>
+                    <p className="text-xs text-ink-3">Registered drivers on Dukaan Saathi. You pay their fee straight to them by UPI on the order page.</p>
+                    {data.porters.map((p) => (
+                      <div key={p.porter_id} className="flex items-center justify-between gap-3 rounded-2xl bg-surface-2 p-3 text-sm">
+                        <div className="min-w-0">
+                          <div className="truncate font-medium">{p.name}</div>
+                          <div className="truncate text-xs text-ink-3">
+                            {VEHICLE_LABEL[p.vehicle]} · {p.vehicle_number}
+                            {p.km_to_pickup !== null ? ` · ${p.km_to_pickup} km away` : ""}
+                          </div>
+                        </div>
+                        <button type="button" disabled={busy} className={cn(btn.secondary, "shrink-0 py-2")} onClick={() => act("POST", { vehicle: p.vehicle, loading_help: false, expected_total: p.fare.total, porter_id: p.porter_id })}>
+                          Book · {inr(p.fare.total)}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <p className="text-center text-[11px] text-ink-3">Vehicle list: demo booking, prices are indicative and no real vehicle is sent. Whoever books pays the fare.</p>
               </>
             )}
 

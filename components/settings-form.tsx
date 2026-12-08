@@ -6,6 +6,7 @@ import { useState } from "react";
 import { t } from "@/lib/i18n";
 import { api } from "./actions";
 import { Badge, Card, SectionTitle, btn, input } from "./ui";
+import { UpiSettings } from "./upi-settings";
 
 type Lang = "en" | "hi";
 const MAX_BUDGET = 10_000_000;
@@ -15,9 +16,10 @@ interface Props {
   account: { username: string | null; is_demo: boolean; owner_phone: string | null; telegram_linked: boolean };
   status: { store: "memory" | "supabase"; gemini: boolean; whatsapp: boolean; telegram: boolean; canReset: boolean };
   distributors: { name: string; visits: string; returns: boolean }[];
+  upi: { id: string | null; updated_at: string | null };
 }
 
-export function SettingsForm({ shop, account, status, distributors }: Props) {
+export function SettingsForm({ shop, account, status, distributors, upi }: Props) {
   // The saved language, so the page doesn't switch mid-edit while the dropdown changes.
   const lang: Lang = shop.language;
   const router = useRouter();
@@ -101,6 +103,8 @@ export function SettingsForm({ shop, account, status, distributors }: Props) {
           {msg && <p className={msg.ok ? "text-sm text-good-text" : "text-sm text-critical"}>{msg.text}</p>}
         </div>
       </Card>
+
+      <UpiSettings name={shop.name} upiId={upi.id} updatedAt={upi.updated_at} locked={account.is_demo} lang={lang} />
 
       <TelegramLink linked={account.telegram_linked} configured={status.telegram} lang={lang} />
 

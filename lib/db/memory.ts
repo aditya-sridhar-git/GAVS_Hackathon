@@ -1,8 +1,8 @@
 import type { SeedData, Store } from "./store";
-import type { AgentRun, AppUser, DealStatus, Distributor, JointProposal, Listing, MarketDeal, Order, OrderStatus, Shop, TransportBooking } from "../types";
-import type { ListingFilter } from "./store";
+import type { AgentRun, AppUser, Porter, DealStatus, Distributor, JointProposal, Listing, MarketDeal, MarketPayment, Order, OrderStatus, PaymentEvent, PaymentReport, PaymentStatus, Shop, TransportBooking, UpiChange } from "../types";
+import type { ListingFilter, PaymentFilter } from "./store";
 
-type Data = SeedData & { runs: AgentRun[]; users: AppUser[]; joint?: JointProposal[] };
+type Data = SeedData & { runs: AgentRun[]; users: AppUser[]; joint?: JointProposal[]; payments?: MarketPayment[]; paymentEvents?: PaymentEvent[]; paymentReports?: PaymentReport[]; utrs?: Record<string, string>; upiChanges?: UpiChange[]; porters?: Porter[] };
 
 const empty = (): Data => ({
   shops: [],
@@ -62,6 +62,20 @@ export class MemoryStore implements Store {
   }
   async getUser(id: string) {
     return this.d.users.find((u) => u.id === id) ?? null;
+  }
+  async createPorter(p: Porter) {
+    (this.d.porters ??= []).push(structuredClone(p));
+  }
+  async getPorter(id: string) {
+    const p = (this.d.porters ?? []).find((x) => x.id === id);
+    return p ? structuredClone(p) : null;
+  }
+  async listPorters(f: { clusterId?: string } = {}) {
+    return (this.d.porters ?? []).filter((p) => !f.clusterId || p.cluster_id === f.clusterId).map((p) => structuredClone(p));
+  }
+  async updatePorter(id: string, patch: Partial<Porter>) {
+    const p = (this.d.porters ?? []).find((x) => x.id === id);
+    if (p) Object.assign(p, structuredClone(patch), { id });
   }
   async updateShop(id: string, patch: Partial<Shop>) {
     const s = this.d.shops.find((x) => x.id === id);
@@ -178,11 +192,62 @@ export class MemoryStore implements Store {
     Object.assign(x, structuredClone(patch), { id });
     return true;
   }
+  async flipDealFlag(id: string, flag: "reserved" | "stock_moved", from: boolean) {
+    const x = this.d.deals.find((d) => d.id === id);
+    if (!x || !!x[flag] !== from) return false;
+    x[flag] = !from;
+    return true;
+  }
   async setDealTransport(id: string, transport: TransportBooking, expectId: string | null) {
     const x = this.d.deals.find((d) => d.id === id);
     if (!x || x.status !== "accepted" || (x.transport?.id ?? null) !== expectId) return false;
     x.transport = structuredClone(transport);
     return true;
+  }
+
+  async listPayments(f: PaymentFilter) {
+    const match = (p: MarketPayment) => ("dealId" in f ? p.deal_id === f.dealId : "payer" in f ? p.payer_shop_id === f.payer : p.payee_kind === f.payee.kind && p.payee_id === f.payee.id);
+    return (this.d.payments ?? []).filter(match).map((p) => structuredClone(p));
+  }
+  async addPayment(p: MarketPayment) {
+    (this.d.payments ??= []).push(structuredClone(p));
+  }
+  async getPayment(id: string) {
+    const p = (this.d.payments ?? []).find((x) => x.id === id);
+    return p ? structuredClone(p) : null;
+  }
+  async updatePayment(id: string, patch: Partial<MarketPayment>, expectStatus: PaymentStatus) {
+    const p = (this.d.payments ?? []).find((x) => x.id === id);
+    if (!p || p.status !== expectStatus) return false;
+    Object.assign(p, structuredClone(patch), { id });
+    return true;
+  }
+  async bindUtr(utr: string, paymentId: string) {
+    const utrs = (this.d.utrs ??= {});
+    if (utrs[utr]) return utrs[utr] === paymentId ? ("same" as const) : ("taken" as const);
+    utrs[utr] = paymentId;
+    return "new" as const;
+  }
+  async unbindUtr(utr: string, paymentId: string) {
+    if (this.d.utrs?.[utr] === paymentId) delete this.d.utrs[utr];
+  }
+  async listUpiChanges(ownerKind: UpiChange["owner_kind"], ownerId: string) {
+    return (this.d.upiChanges ?? []).filter((c) => c.owner_kind === ownerKind && c.owner_id === ownerId).map((c) => structuredClone(c));
+  }
+  async addUpiChange(c: UpiChange) {
+    (this.d.upiChanges ??= []).push(structuredClone(c));
+  }
+  async listPaymentReports(paymentId: string) {
+    return (this.d.paymentReports ?? []).filter((r) => r.payment_id === paymentId).map((r) => structuredClone(r));
+  }
+  async addPaymentReport(r: PaymentReport) {
+    (this.d.paymentReports ??= []).push(structuredClone(r));
+  }
+  async listPaymentEvents(paymentId: string) {
+    return (this.d.paymentEvents ?? []).filter((e) => e.payment_id === paymentId).map((e) => structuredClone(e));
+  }
+  async addPaymentEvent(e: PaymentEvent) {
+    (this.d.paymentEvents ??= []).push(structuredClone(e));
   }
 
   async listJointProposals() {
@@ -235,7 +300,14 @@ export class MemoryStore implements Store {
       deals: [...realDeals, ...fresh.deals],
       runs: this.d.runs.filter((r) => !demo.has(r.shop_id)),
       joint: (this.d.joint ?? []).filter((p) => !demo.has(p.shop_id)),
-      users: this.d.users.filter((u) => !demo.has(u.shop_id)),
+      payments: (this.d.payments ?? []).filter((p) => realDeals.some((x) => x.id === p.deal_id)),
+      paymentEvents: (this.d.paymentEvents ?? []).filter((e) => (this.d.payments ?? []).some((p) => p.id === e.payment_id && realDeals.some((x) => x.id === p.deal_id))),
+      paymentReports: (this.d.paymentReports ?? []).filter((r) => (this.d.payments ?? []).some((p) => p.id === r.payment_id && realDeals.some((x) => x.id === p.deal_id))),
+      // UTRs stay used forever, even when their demo payment is gone.
+      utrs: this.d.utrs,
+      upiChanges: (this.d.upiChanges ?? []).filter((c) => c.owner_kind !== "shop" || !demo.has(c.owner_id)),
+      users: this.d.users.filter((u) => !u.shop_id || !demo.has(u.shop_id)),
+      porters: this.d.porters,
     };
   }
 

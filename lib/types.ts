@@ -58,15 +58,43 @@ export interface Shop {
   telegram_chat_id?: string | null;
   /** When the linked owner last messaged on WhatsApp (opens the 24-hour window). Migration 0007. */
   wa_last_inbound?: string | null;
+  /**
+   * Where neighbours pay this shop (name@handle). Null until the owner adds one. Migration 0009.
+   * Only ever shown to the owner and to a shop that owes this shop money.
+   */
+  upi_id?: string | null;
+  upi_updated_at?: string | null;
   created_at: string;
 }
 
 /** A shop owner's login. One account per shop for now. */
+/** A login. It belongs to exactly one shop or one porter. */
 export interface AppUser {
   id: string;
   username: string;
   password_hash: string; // scrypt$<salt b64>$<hash b64>
-  shop_id: string;
+  shop_id: string | null;
+  porter_id?: string | null;
+  created_at: string;
+}
+
+/** A registered delivery driver (their own account). Shops nearby can book them directly. */
+export interface Porter {
+  id: string;
+  name: string;
+  phone: string; // +91XXXXXXXXXX
+  vehicle: VehicleType;
+  vehicle_number: string;
+  pincode: string;
+  cluster_id: string;
+  lat: number | null;
+  lng: number | null;
+  /** How far from their base (or within their PIN code) they take jobs. */
+  service_radius_km: number;
+  upi_id: string | null;
+  upi_updated_at: string | null;
+  /** Bookable. False until the login is saved, or when the porter pauses. */
+  active: boolean;
   created_at: string;
 }
 
@@ -226,6 +254,87 @@ export interface MarketDeal {
   decided_at: string | null;
   /** Goods vehicle booked to carry this deal from seller to buyer (see lib/transport.ts). */
   transport?: TransportBooking | null;
+  /**
+   * The units were taken off the listing when the buyer tapped Buy (migration 0009). Older
+   * requests are false: they still take the units on accept.
+   */
+  reserved?: boolean;
+  /** The units have moved into the buyer's stock (done when the goods payment is confirmed). */
+  stock_moved?: boolean;
+}
+
+export type PaymentStatus = "pending" | "claimed" | "confirmed" | "cancelled";
+
+/**
+ * Money one party owes another for a market deal, paid directly over UPI (no gateway).
+ * pending → claimed (payer entered the UTR) → confirmed (payee saw it arrive). "Not received"
+ * sends a claim back to pending. The payee's name and UPI ID are copied in when the payment is
+ * created, so later changes to the payee's UPI ID don't redirect it.
+ */
+export interface MarketPayment {
+  id: string;
+  deal_id: string;
+  kind: "goods" | "delivery";
+  /** The vehicle booking a delivery payment is for. */
+  booking_id: string | null;
+  payer_shop_id: string;
+  payee_kind: "shop" | "porter";
+  payee_id: string;
+  payee_name: string;
+  payee_upi: string | null;
+  amount: number;
+  status: PaymentStatus;
+  /** 12-digit bank reference the payer entered with their claim. */
+  utr: string | null;
+  disputed: boolean;
+  created_at: string;
+  claimed_at: string | null;
+  confirmed_at: string | null;
+}
+
+/** Who did something to a payment. */
+export interface PaymentActor {
+  kind: "shop" | "porter";
+  id: string;
+}
+
+/** One line of a payment's append-only history: every status change, and reports. */
+export interface PaymentEvent {
+  id: string;
+  payment_id: string;
+  from_status: PaymentStatus | null;
+  to_status: PaymentStatus;
+  actor_kind: PaymentActor["kind"];
+  actor_id: string;
+  utr: string | null;
+  note: string | null;
+  at: string;
+}
+
+export const REPORT_REASONS = ["paid_not_acknowledged", "not_received", "wrong_amount", "wrong_payee", "goods_problem", "other"] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+/** "Report a problem" on a payment. Stored for follow-up; the site doesn't settle it or refund anything. */
+export interface PaymentReport {
+  id: string;
+  payment_id: string;
+  reporter_kind: PaymentActor["kind"];
+  reporter_id: string;
+  reason: ReportReason;
+  details: string;
+  created_at: string;
+}
+
+/** Audit line for every change of a shop's or porter's UPI ID. */
+export interface UpiChange {
+  id: string;
+  owner_kind: PaymentActor["kind"];
+  owner_id: string;
+  old_upi: string | null;
+  new_upi: string;
+  /** The login that made the change (after re-entering its password). */
+  user_id: string;
+  at: string;
 }
 
 export type VehicleType = "two_wheeler" | "three_wheeler" | "tata_ace" | "pickup_8ft" | "truck_14ft";
@@ -242,7 +351,13 @@ export interface FareBreakdown {
 
 export interface TransportBooking {
   id: string;
-  provider: "mock-porter" | "porter";
+  /** "direct": a porter registered on this site, paid by UPI straight from the shop that booked. */
+  provider: "mock-porter" | "porter" | "direct";
+  /** Set for "direct" bookings. */
+  porter_id?: string;
+  /** "direct" bookings move on only when the porter says so (pickup needs the seller's OTP). */
+  picked_up_at?: string | null;
+  delivered_at?: string | null;
   provider_ref: string; // the provider's order id
   vehicle: VehicleType;
   weight_kg: number;
