@@ -22,8 +22,8 @@ export function LoginForm() {
         setBusy(true);
         setError(null);
         try {
-          await api("/api/auth/login", { body: { username, password } });
-          router.push("/dashboard");
+          const r = await api<{ to?: string }>("/api/auth/login", { body: { username, password } });
+          router.push(r.to === "/porter" ? "/porter" : "/dashboard");
           router.refresh();
         } catch (err) {
           setError((err as Error).message);

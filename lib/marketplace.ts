@@ -1,10 +1,11 @@
 import { isNeighbour, nearbySnapshots, type NearbySnapshot } from "./cluster";
 import type { Store } from "./db/store";
 import { GuardrailError, assertWithinBudget, budgetView } from "./guardrails";
-import { withShopLock } from "./shop-lock";
+import { logPaymentEvent } from "./payment-log";
+import { withDealLock, withShopLock } from "./shop-lock";
 import { buildSnapshot, type ShopSnapshot } from "./snapshot";
 import { dealWeight, quoteVehicles } from "./transport";
-import { MARKET_ORDER_NOTE, type Batch, type Listing, type ListingReason, type MarketDeal, type Order, type Shop, type StockEvent } from "./types";
+import { MARKET_ORDER_NOTE, type Batch, type Listing, type ListingReason, type MarketDeal, type MarketPayment, type Order, type PaymentActor, type Shop, type StockEvent } from "./types";
 import { DAY_MS, addDays, daysBetween, round, uid } from "./util";
 
 // Neighbour market: a shop lists dead / slow / near-expiry stock at a discount,
@@ -17,6 +18,8 @@ export const MIN_PRICE_RATIO = 0.4;
 const MAX_LISTING_DAYS = 14;
 /** Too close to expiry to hand to someone else. */
 const MIN_DAYS_TO_EXPIRY = 3;
+/** How long a request may hold units before it lapses. */
+export const HOLD_HOURS = 24;
 /** Horizon for items without an expiry date. */
 const NO_EXPIRY_HORIZON = 21;
 
@@ -267,6 +270,7 @@ export async function loadMarket(store: Store, shop: Shop, now: Date = new Date(
   if (!me) return null;
   const neighbours = snaps.filter((s) => s.shop.id !== shop.id);
   const sellers = new Map(neighbours.map((n) => [n.shop.id, { name: n.shop.name, distance_km: n.distance_km }]));
+  await Promise.all([shop.id, ...sellers.keys()].map((id) => sweepHolds(store, id, now).catch((e) => console.error("hold sweep failed", id, e))));
   const [theirs, mine, deals, allShops] = await Promise.all([
     neighbours.length ? store.listListings({ sellerIds: [...sellers.keys()], status: "active" }) : Promise.resolve([]),
     store.listListings({ sellerIds: [shop.id] }),
@@ -331,7 +335,9 @@ export async function publishListing(
   if (mine.some((l) => l.sku_id === req.sku_id)) throw new GuardrailError(`${row.sku.name} is already listed. Edit that listing instead.`, "invalid_item");
 
   const suggestion = suggestListings(snap, [], []).find((s) => s.sku_id === req.sku_id);
-  const qty = checkQty(req.qty, Math.max(1, Math.round(row.stats.stock)), row.sku.name);
+  const free = Math.round(row.stats.stock) - (await promisedQty(store, snap.shop.id, row.sku.id, { held: true }));
+  if (free < 1) throw new GuardrailError(`All your ${row.sku.name} is already promised to buyers`, "invalid_item");
+  const qty = checkQty(req.qty, free, row.sku.name);
   const unit_price = checkPrice(req.unit_price ?? suggestion?.unit_price ?? row.unit_cost * 0.9, row.unit_cost, row.sku.name);
   const firstLive = row.risks.filter((r) => !r.expired).sort((a, b) => a.days_to_expiry - b.days_to_expiry)[0];
   const expiry = firstLive?.expiry_date ?? null;
@@ -373,28 +379,116 @@ export async function updateMyListing(
     if (!(await store.updateListing(l.id, { status: "withdrawn" }, { status: "active" }))) throw new GuardrailError("Listing changed, try again", "bad_transition");
     for (const d of await store.listDeals(shopId)) {
       if (d.listing_id === l.id && d.status === "requested" && (await store.updateDeal(d.id, { status: "declined", decided_at: now.toISOString() }, "requested"))) {
+        // The listing is gone, so there is nothing to give the held units back to.
+        await store.flipDealFlag(d.id, "reserved", true);
+        await cancelPendingPayments(store, d.id, { kind: "shop", id: shopId }, now.toISOString());
         onDeclined?.({ ...d, status: "declined", decided_at: now.toISOString() });
       }
     }
     return { ...l, status: "withdrawn" };
   }
   const snap = await buildSnapshot(store, shopId, now);
-  const stock = Math.max(1, Math.round(snap?.inventory.find((r) => r.sku.id === l.sku_id)?.stats.stock ?? l.qty_available));
+  const stock = Math.round(snap?.inventory.find((r) => r.sku.id === l.sku_id)?.stats.stock ?? l.qty_available);
+  const free = stock - (await promisedQty(store, shopId, l.sku_id, { held: true }));
   const patch: Partial<Listing> = {};
-  if (change.qty !== undefined) patch.qty_available = checkQty(change.qty, Math.max(stock, l.qty_available), l.name);
+  if (change.qty !== undefined) patch.qty_available = checkQty(change.qty, Math.max(free, l.qty_available), l.name);
   if (change.unit_price !== undefined) patch.unit_price = checkPrice(change.unit_price, l.seller_unit_cost, l.name);
   if (!(await store.updateListing(l.id, patch, { status: "active", qty_available: l.qty_available }))) throw new GuardrailError("Listing changed, try again", "bad_transition");
   return { ...l, ...patch };
 }
 
+/** An order that won't go ahead owes nothing: its still-pending payments are cancelled (and logged). */
+async function cancelPendingPayments(store: Store, dealId: string, actor: PaymentActor, at: string, note = "Order cancelled"): Promise<void> {
+  for (const p of await store.listPayments({ dealId })) {
+    if (p.status === "pending" && (await store.updatePayment(p.id, { status: "cancelled" }, "pending"))) {
+      await logPaymentEvent(store, p.id, "pending", "cancelled", actor, at, { note });
+    }
+  }
+}
+
+/**
+ * Takes `qty` off a listing for one buyer, so two buyers can't both get the last units.
+ * Conditional on the quantity just read; if someone else changed it first, read again.
+ */
+async function reserveUnits(store: Store, listingId: string, qty: number, now: Date): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const l = await store.getListing(listingId);
+    if (!l || !listingLive(l, now)) throw new GuardrailError("This listing is no longer available", "bad_transition");
+    if (l.qty_available < qty) throw new GuardrailError(`Only ${l.qty_available} of ${l.name} left on this listing`, "bad_transition");
+    const left = l.qty_available - qty;
+    if (await store.updateListing(l.id, { qty_available: left, status: left === 0 ? "sold_out" : "active" }, { status: "active", qty_available: l.qty_available })) return;
+  }
+  throw new GuardrailError("Lots of people are buying this right now. Try again.", "bad_transition");
+}
+
+/**
+ * Puts held units back on the listing. A listing that sold out only because of holds becomes
+ * active again; a withdrawn or expired one stays as it is.
+ */
+async function releaseUnits(store: Store, listingId: string, qty: number): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const l = await store.getListing(listingId);
+    if (!l) return;
+    const status = l.status === "sold_out" ? "active" : l.status;
+    if (await store.updateListing(l.id, { qty_available: l.qty_available + qty, status }, { status: l.status, qty_available: l.qty_available })) return;
+  }
+  throw new Error(`could not release ${qty} units on listing ${listingId}`);
+}
+
+/**
+ * Gives a closed request's held units back, once. If the listing can't be updated, the deal stays
+ * marked as holding them and the next sweep tries again.
+ */
+async function returnHold(store: Store, deal: MarketDeal): Promise<void> {
+  if (!(await store.flipDealFlag(deal.id, "reserved", true))) return;
+  try {
+    await releaseUnits(store, deal.listing_id, deal.qty);
+  } catch (e) {
+    console.error("held units not returned yet", deal.id, e);
+    await store.flipDealFlag(deal.id, "reserved", false).catch((u) => console.error("hold not re-marked", deal.id, u));
+  }
+}
+
+const holdExpired = (d: MarketDeal, now: Date) => d.status === "requested" && !!d.reserved && now.getTime() - Date.parse(d.created_at) > HOLD_HOURS * 3_600_000;
+
+/** Lapses a seller's requests older than HOLD_HOURS, and returns units still held by closed ones. */
+export async function sweepHolds(store: Store, sellerShopId: string, now: Date = new Date()): Promise<void> {
+  for (const d of await store.listDeals(sellerShopId)) {
+    if (d.seller_shop_id !== sellerShopId || !d.reserved) continue;
+    if (holdExpired(d, now)) {
+      const at = now.toISOString();
+      if (!(await store.updateDeal(d.id, { status: "cancelled", decided_at: at }, "requested"))) continue;
+      await returnHold(store, d);
+      await cancelPendingPayments(store, d.id, { kind: "shop", id: d.buyer_shop_id }, at, `Request expired after ${HOLD_HOURS} hours`);
+    } else if (d.status === "declined" || d.status === "cancelled") {
+      await returnHold(store, d);
+    }
+  }
+}
+
+/**
+ * Units of a SKU still counted on the seller's shelf but already spoken for: sold on accepted
+ * orders awaiting payment, and with `held`, also set aside by open requests.
+ */
+async function promisedQty(store: Store, sellerShopId: string, skuId: string, opts: { held: boolean; except?: string }): Promise<number> {
+  return (await store.listDeals(sellerShopId))
+    .filter((d) => d.seller_shop_id === sellerShopId && d.sku_id === skuId && d.id !== opts.except && !!d.reserved)
+    .filter((d) => (d.status === "accepted" && !d.stock_moved) || (opts.held && d.status === "requested"))
+    .reduce((n, d) => n + d.qty, 0);
+}
+
 /** Buyer asks for `qty` of a listing. Price comes from the listing; budget is checked now and again on accept. */
 export async function requestDeal(store: Store, buyerShopId: string, listingId: string, qty: number, now: Date = new Date()): Promise<MarketDeal> {
+  const before = await store.getListing(listingId);
+  if (before) await sweepHolds(store, before.seller_shop_id, now);
   const [snap, l] = await Promise.all([buildSnapshot(store, buyerShopId, now), store.getListing(listingId)]);
   if (!snap) throw new GuardrailError("Shop not found", "not_allowed");
   if (!l || !listingLive(l, now)) throw new GuardrailError("This listing is no longer available", "bad_transition");
   if (l.seller_shop_id === buyerShopId) throw new GuardrailError("You can't buy your own listing", "not_allowed");
   const seller = await store.getShop(l.seller_shop_id);
   if (!seller || !isNeighbour(snap.shop, seller)) throw new GuardrailError("This shop is outside your market radius", "not_allowed");
+  // Anyone can open a demo shop, so it must not tie up a real shop's stock or see its UPI ID.
+  if (snap.shop.is_demo && !seller.is_demo) throw new GuardrailError("Demo shops can't buy from real shops. Sign up your own shop to buy this.", "not_allowed");
   const q = checkQty(qty, l.qty_available, l.name);
 
   const deals = await store.listDeals(buyerShopId);
@@ -420,8 +514,47 @@ export async function requestDeal(store: Store, buyerShopId: string, listingId: 
     order_id: null,
     created_at: now.toISOString(),
     decided_at: null,
+    reserved: true,
+    stock_moved: false,
   };
-  await store.addDeal(deal);
+  // What the buyer owes the seller. Amount and payee come from our records, never the browser;
+  // the seller's UPI ID is copied now, so changing it later can't redirect this order's money.
+  const payment: MarketPayment = {
+    id: uid("pay"),
+    deal_id: deal.id,
+    kind: "goods",
+    booking_id: null,
+    payer_shop_id: buyerShopId,
+    payee_kind: "shop",
+    payee_id: seller.id,
+    payee_name: seller.name,
+    payee_upi: seller.upi_id ?? null,
+    amount: total,
+    status: "pending",
+    utr: null,
+    disputed: false,
+    created_at: deal.created_at,
+    claimed_at: null,
+    confirmed_at: null,
+  };
+  await reserveUnits(store, l.id, q, now);
+  let dealSaved = false;
+  try {
+    await store.addDeal(deal);
+    dealSaved = true;
+    await store.addPayment(payment);
+    await logPaymentEvent(store, payment.id, null, "pending", { kind: "shop", id: buyerShopId }, payment.created_at);
+  } catch (e) {
+    // No transactions: undo by hand so a failed Buy doesn't keep units held.
+    if (dealSaved) {
+      // If the deal can't be closed now it still holds the units, and lapses with the others.
+      const closed = await store.updateDeal(deal.id, { status: "cancelled", decided_at: now.toISOString() }, "requested").catch((u) => (console.error("deal rollback failed", deal.id, u), false));
+      if (closed) await returnHold(store, deal).catch((u) => console.error("reservation rollback failed", l.id, u));
+    } else {
+      await releaseUnits(store, l.id, q).catch((u) => console.error("reservation rollback failed", l.id, u));
+    }
+    throw e;
+  }
   return deal;
 }
 
@@ -444,26 +577,44 @@ export async function decideDeal(
   if (!deal || (deal.seller_shop_id !== shopId && deal.buyer_shop_id !== shopId)) throw new GuardrailError("Deal not found", "not_allowed");
   const mustBe = action === "cancel" ? deal.buyer_shop_id : deal.seller_shop_id;
   if (shopId !== mustBe) throw new GuardrailError(action === "cancel" ? "Only the buyer can cancel a request" : "Only the seller can accept or decline", "not_allowed");
+  // An accepted order the buyer hasn't paid for can still be called off by the buyer.
+  if (action === "cancel" && deal.status === "accepted") return withShopLock(deal.buyer_shop_id, () => withDealLock(deal.id, () => cancelAcceptedDeal(store, deal.id, now)));
   if (deal.status !== "requested") throw new GuardrailError(`This request was already ${deal.status}`, "bad_transition");
+  if (holdExpired(deal, now)) {
+    await sweepHolds(store, deal.seller_shop_id, now);
+    throw new GuardrailError(`This request expired after ${HOLD_HOURS} hours`, "bad_transition");
+  }
   const at = now.toISOString();
 
   if (action !== "accept") {
     const status = action === "decline" ? "declined" : "cancelled";
     if (!(await store.updateDeal(deal.id, { status, decided_at: at }, "requested"))) throw new GuardrailError("This request was already decided", "bad_transition");
+    await returnHold(store, deal);
+    await cancelPendingPayments(store, deal.id, { kind: "shop", id: shopId }, at);
     return { ...deal, status, decided_at: at };
   }
   // Accepting commits the buyer's money: serialise with the buyer's own approvals (lib/orders.ts).
-  return withShopLock(deal.buyer_shop_id, () => acceptDeal(store, deal, now, onDeclined));
+  // The second lock stops two accepts for different buyers both counting the same units.
+  return withShopLock(deal.buyer_shop_id, () => withShopLock(`stock:${deal.seller_shop_id}`, () => acceptDeal(store, deal, now, onDeclined)));
 }
 
+/**
+ * Accepting holds the buyer's budget (an approved market order). For a deal that holds its
+ * units since Buy, nothing else moves now: the stock changes hands when the seller confirms
+ * the goods payment (moveDealStock). Requests from before holds existed (`reserved` false)
+ * have no payment to wait for, so they take the units and move the stock here, as they used to.
+ */
 async function acceptDeal(store: Store, deal: MarketDeal, now: Date, onDeclined?: (d: MarketDeal) => void): Promise<MarketDeal> {
   const at = now.toISOString();
+  const legacy = !deal.reserved;
   const [l, buyer, sellerSnap] = await Promise.all([store.getListing(deal.listing_id), buildSnapshot(store, deal.buyer_shop_id, now), buildSnapshot(store, deal.seller_shop_id, now)]);
-  if (!l || l.status !== "active") throw new GuardrailError("This listing is no longer active", "bad_transition");
-  if (l.qty_available < deal.qty) throw new GuardrailError(`Only ${l.qty_available} left on this listing`, "bad_transition");
+  if (!l) throw new GuardrailError("This listing is no longer active", "bad_transition");
+  if (legacy && l.status !== "active") throw new GuardrailError("This listing is no longer active", "bad_transition");
+  if (legacy && l.qty_available < deal.qty) throw new GuardrailError(`Only ${l.qty_available} left on this listing`, "bad_transition");
   if (!buyer || !sellerSnap) throw new GuardrailError("Shop not found", "not_allowed");
   // The listing may be older than what's really on the shelf (counter sales since). Don't hand over stock that isn't there.
-  const have = Math.floor((sellerSnap.inventory.find((r) => r.sku.id === deal.sku_id)?.stats.stock ?? 0) + 0.5);
+  const shelf = Math.floor((sellerSnap.inventory.find((r) => r.sku.id === deal.sku_id)?.stats.stock ?? 0) + 0.5);
+  const have = Math.max(0, shelf - (await promisedQty(store, deal.seller_shop_id, deal.sku_id, { held: false, except: deal.id })));
   if (have < deal.qty) {
     throw new GuardrailError(`You have about ${have} ${deal.name} left, fewer than the ${deal.qty} asked. Edit the listing or decline.`, "bad_transition");
   }
@@ -473,10 +624,12 @@ async function acceptDeal(store: Store, deal: MarketDeal, now: Date, onDeclined?
 
   if (!(await store.updateDeal(deal.id, { status: "accepted", decided_at: at }, "requested"))) throw new GuardrailError("This request was already decided", "bad_transition");
   const left = l.qty_available - deal.qty;
-  const claimed = await store.updateListing(l.id, { qty_available: left, status: left === 0 ? "sold_out" : "active" }, { status: "active", qty_available: l.qty_available });
-  if (!claimed) {
-    await store.updateDeal(deal.id, { status: "requested", decided_at: null }, "accepted");
-    throw new GuardrailError("The listing changed while accepting. Try again.", "bad_transition");
+  if (legacy) {
+    const claimed = await store.updateListing(l.id, { qty_available: left, status: left === 0 ? "sold_out" : "active" }, { status: "active", qty_available: l.qty_available });
+    if (!claimed) {
+      await store.updateDeal(deal.id, { status: "requested", decided_at: null }, "accepted");
+      throw new GuardrailError("The listing changed while accepting. Try again.", "bad_transition");
+    }
   }
 
   const order: Order = {
@@ -499,7 +652,7 @@ async function acceptDeal(store: Store, deal: MarketDeal, now: Date, onDeclined?
   // removed, so the stock writes come last.
   const undo = async () => {
     if (orderSaved) await store.updateOrder(order.id, { status: "cancelled" }, "approved");
-    await store.updateListing(l.id, { qty_available: l.qty_available, status: "active" }, { qty_available: left });
+    if (legacy) await store.updateListing(l.id, { qty_available: l.qty_available, status: "active" }, { qty_available: left });
     await store.updateDeal(deal.id, { status: "requested", decided_at: null }, "accepted");
   };
   try {
@@ -512,21 +665,8 @@ async function acceptDeal(store: Store, deal: MarketDeal, now: Date, onDeclined?
       await undo();
       throw new GuardrailError(`${buyer.shop.name} just approved other orders, and this one no longer fits this week's budget.`, "over_budget");
     }
-    const batch: Batch = {
-      id: uid("bat"),
-      shop_id: deal.buyer_shop_id,
-      sku_id: deal.sku_id,
-      qty_in: deal.qty,
-      unit_cost: deal.unit_price,
-      expiry_date: deal.expiry_date,
-      purchased_at: at,
-      bill_id: null,
-      distributor_id: null,
-    };
-    const out: StockEvent = { id: uid("ev"), shop_id: deal.seller_shop_id, sku_id: deal.sku_id, type: "transfer_out", qty: deal.qty, source: "web", ts: at };
-    await store.updateDeal(deal.id, { order_id: order.id }, "accepted");
-    await store.addEvents([out]);
-    await store.addBatches([batch]);
+    await store.updateDeal(deal.id, { order_id: order.id, ...(legacy ? { stock_moved: true } : {}) }, "accepted");
+    if (legacy) await writeStockMove(store, deal, at);
   } catch (e) {
     if (!(e instanceof GuardrailError)) {
       console.error("deal accept failed, rolling back", deal.id, e);
@@ -535,13 +675,76 @@ async function acceptDeal(store: Store, deal: MarketDeal, now: Date, onDeclined?
     throw e;
   }
 
-  // Other requests that no longer fit what's left are declined, and their buyers told.
-  for (const d of await store.listDeals(deal.seller_shop_id)) {
-    if (d.listing_id === l.id && d.status === "requested" && d.qty > left && (await store.updateDeal(d.id, { status: "declined", decided_at: at }, "requested"))) {
-      onDeclined?.({ ...d, status: "declined", decided_at: at });
+  // Old-style requests (no hold) that no longer fit what's left are declined, and their buyers told.
+  // Held requests always fit: their units were set aside at Buy.
+  if (legacy) {
+    for (const d of await store.listDeals(deal.seller_shop_id)) {
+      if (d.listing_id === l.id && d.status === "requested" && !d.reserved && d.qty > left && (await store.updateDeal(d.id, { status: "declined", decided_at: at }, "requested"))) {
+        onDeclined?.({ ...d, status: "declined", decided_at: at });
+      }
     }
   }
   return { ...deal, status: "accepted", decided_at: at, order_id: order.id };
+}
+
+/**
+ * The buyer calls off an accepted order before paying. Runs under the buyer's shop lock, the
+ * same lock "I've paid" takes, so a claim and a cancel can't both get through. Not possible once
+ * any payment is claimed or confirmed (that's a dispute: Report a problem) or while a vehicle is
+ * booked (cancel it first, so the porter isn't left with a job and no order).
+ */
+async function cancelAcceptedDeal(store: Store, dealId: string, now: Date): Promise<MarketDeal> {
+  const deal = await store.getDeal(dealId);
+  if (!deal || deal.status !== "accepted") throw new GuardrailError("This order can't be cancelled now", "bad_transition");
+  if (deal.transport?.status === "booked") throw new GuardrailError("A vehicle is booked for this order. Cancel the vehicle first.", "bad_transition");
+  const payments = await store.listPayments({ dealId });
+  if (deal.stock_moved || payments.some((p) => p.status === "claimed" || p.status === "confirmed")) {
+    throw new GuardrailError("You've already marked this as paid, so it can't be cancelled here. Use Report a problem if something is wrong.", "bad_transition");
+  }
+  const at = now.toISOString();
+  if (!(await store.updateDeal(deal.id, { status: "cancelled", decided_at: at }, "accepted"))) throw new GuardrailError("This order just changed. Reload and try again.", "bad_transition");
+  if (deal.order_id) await store.updateOrder(deal.order_id, { status: "cancelled" }, "approved");
+  await returnHold(store, deal);
+  await cancelPendingPayments(store, deal.id, { kind: "shop", id: deal.buyer_shop_id }, at);
+  return { ...deal, status: "cancelled", decided_at: at };
+}
+
+/**
+ * Hands the deal's units to the buyer, once: called when the seller confirms the goods payment
+ * (only one confirmation can win, see lib/payments.ts). Returns false if there was nothing to move.
+ */
+export async function moveDealStock(store: Store, dealId: string, now: Date = new Date()): Promise<boolean> {
+  const deal = await store.getDeal(dealId);
+  if (!deal || deal.status !== "accepted" || deal.stock_moved) return false;
+  if (!(await store.flipDealFlag(deal.id, "stock_moved", false))) return false;
+  try {
+    await writeStockMove(store, deal, now.toISOString());
+  } catch (e) {
+    // Leave it visibly not moved (and logged) rather than marked done with no stock written.
+    console.error("deal stock move failed", deal.id, e);
+    await store.flipDealFlag(deal.id, "stock_moved", true).catch(() => {});
+    throw e;
+  }
+  return true;
+}
+
+/** The buyer's new batch (same price and expiry) and the seller's transfer out. Not a sale or a write-off. */
+async function writeStockMove(store: Store, deal: MarketDeal, at: string): Promise<void> {
+  const batch: Batch = {
+    id: `bat_${deal.id}`,
+    shop_id: deal.buyer_shop_id,
+    sku_id: deal.sku_id,
+    qty_in: deal.qty,
+    unit_cost: deal.unit_price,
+    expiry_date: deal.expiry_date,
+    purchased_at: at,
+    bill_id: null,
+    distributor_id: null,
+  };
+  // Ids come from the deal, so a retry after a half-done move writes only what's missing.
+  const out: StockEvent = { id: `ev_${deal.id}`, shop_id: deal.seller_shop_id, sku_id: deal.sku_id, type: "transfer_out", qty: deal.qty, source: "web", ts: at };
+  if (!(await store.listEvents(deal.seller_shop_id)).some((e) => e.id === out.id)) await store.addEvents([out]);
+  if (!(await store.listBatches(deal.buyer_shop_id)).some((b) => b.id === batch.id)) await store.addBatches([batch]);
 }
 
 // ---------------------------------------------------------------------------

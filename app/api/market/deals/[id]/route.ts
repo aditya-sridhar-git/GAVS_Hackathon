@@ -20,6 +20,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const autoDeclined: MarketDeal[] = [];
     const deal = await decideDeal(store, s.shop.id, id, action, new Date(), (d) => autoDeclined.push(d));
     if (action !== "cancel") after(() => notifyDeal(store, deal, action === "accept" ? "accepted" : "declined"));
+    // An accepted order the buyer called off before paying: the seller should know.
+    else if (deal.order_id) after(() => notifyDeal(store, deal, "cancelled"));
     // Requests this accept pushed out (not enough left) hear about it too.
     for (const d of autoDeclined) after(() => notifyDeal(store, d, "declined"));
     return Response.json({ deal });

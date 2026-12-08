@@ -10,12 +10,13 @@ import { dealAlert, transportAlert } from "./wa-commands";
 // business-initiated and would need an approved template), so otherwise the
 // options go out as commands to type.
 
-/** A market request, acceptance or refusal, to the other shop. */
-export async function notifyDeal(store: Store, deal: MarketDeal, event: "requested" | "accepted" | "declined"): Promise<void> {
+/** A market request, acceptance, refusal or buyer's cancellation, to the other shop. */
+export async function notifyDeal(store: Store, deal: MarketDeal, event: "requested" | "accepted" | "declined" | "cancelled"): Promise<void> {
   if (!notifyConfigured()) return;
   try {
-    const toId = event === "requested" ? deal.seller_shop_id : deal.buyer_shop_id;
-    const [to, other] = await Promise.all([store.getShop(toId), store.getShop(event === "requested" ? deal.buyer_shop_id : deal.seller_shop_id)]);
+    const toSeller = event === "requested" || event === "cancelled";
+    const toId = toSeller ? deal.seller_shop_id : deal.buyer_shop_id;
+    const [to, other] = await Promise.all([store.getShop(toId), store.getShop(toSeller ? deal.buyer_shop_id : deal.seller_shop_id)]);
     if (!to || !other) return;
     await notifyOwner(to, dealAlert(deal, event, to, other.name));
   } catch (e) {

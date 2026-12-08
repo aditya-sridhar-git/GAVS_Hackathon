@@ -58,7 +58,7 @@ export interface CommandContext {
   fetchImpl?: typeof fetch;
   /** Tell the other shop. Best effort; injected so tests don't need Twilio. */
   notify?: {
-    deal(deal: MarketDeal, event: "requested" | "accepted" | "declined"): Promise<void>;
+    deal(deal: MarketDeal, event: "requested" | "accepted" | "declined" | "cancelled"): Promise<void>;
     transport(deal: MarketDeal, booking: TransportBooking, event: "booked" | "cancelled"): Promise<void>;
     pledge?(p: JointProposal, fromName: string, skuId: string, qty: number): Promise<void>;
   };
@@ -267,14 +267,28 @@ function bookingText(bk: TransportBooking, v: TransportView, l: Lang, verified: 
 // Alerts (built here so they carry the same buttons; sent by lib/market-notify.ts)
 // ---------------------------------------------------------------------------
 
-export function dealAlert(deal: MarketDeal, event: "requested" | "accepted" | "declined", recipient: Shop, otherName: string): WaReply {
+export function dealAlert(deal: MarketDeal, event: "requested" | "accepted" | "declined" | "cancelled", recipient: Shop, otherName: string): WaReply {
   const l = { hi: recipient.language === "hi" };
   const what = `${deal.qty} × ${deal.name} (${inr(deal.total)})`;
+  if (event === "cancelled") {
+    return {
+      text: say(l, `↩️ ${otherName} cancelled their order for ${what} before paying. The units are back on your listing.`, `↩️ ${otherName} ne ${what} ka order payment se pehle cancel kiya. Maal wapas aapki listing par hai.`),
+      buttons: [b("MYDEALS", say(l, "My deals", "Mere deals"))],
+    };
+  }
   if (event === "requested") {
     return { text: say(l, `🤝 ${otherName} wants to buy ${what} from your market listing.`, `🤝 ${otherName} aapka ${what} khareedna chahti hai.`), buttons: dealButtons(deal, recipient.id, l) };
   }
   if (event === "accepted") {
-    return { text: say(l, `✅ ${otherName} accepted: ${what}. Added to your stock.`, `✅ ${otherName} ne maan liya: ${what}. Aapke stock mein jud gaya.`), buttons: dealButtons({ ...deal, status: "accepted" }, recipient.id, l) };
+    const pay = inr(deal.total);
+    return {
+      text: say(
+        l,
+        `✅ ${otherName} accepted: ${what}. Now pay ${pay} to ${otherName} by UPI: open the order in the app (Market), pay, and enter the UTR. Your stock updates once they confirm the money arrived.`,
+        `✅ ${otherName} ne maan liya: ${what}. Ab ${otherName} ko UPI se ${pay} bhejein: app mein Market se order kholein, payment karein aur UTR daalein. Paise milne ki pushti ke baad stock mein judega.`,
+      ),
+      buttons: dealButtons({ ...deal, status: "accepted" }, recipient.id, l),
+    };
   }
   return { text: say(l, `❌ ${otherName} declined your request for ${what}.`, `❌ ${otherName} ne ${what} ki request mana kar di.`), buttons: [b("DEALS", "Market")] };
 }
@@ -480,12 +494,20 @@ async function run(store: Store, shop: Shop, cmd: Command, ctx: CommandContext, 
       const autoDeclined: MarketDeal[] = [];
       const done = await decideDeal(store, shop.id, d.id, action, now, (x) => autoDeclined.push(x));
       if (action !== "cancel") await ctx.notify?.deal(done, action === "accept" ? "accepted" : "declined");
+      else if (done.order_id) await ctx.notify?.deal(done, "cancelled");
       for (const x of autoDeclined) await ctx.notify?.deal(x, "declined");
       const names = new Map((await store.listShops()).map((s) => [s.id, s.name]));
       const other = names.get(action === "cancel" ? done.seller_shop_id : done.buyer_shop_id) ?? "the other shop";
       const what = `${done.qty} × ${done.name}`;
       if (action === "accept") {
-        return { text: say(l, `Done. Sold ${what} to ${other} for ${inr(done.total)}. Your stock is updated.`, `Ho gaya. ${what} ${other} ko ${inr(done.total)} mein becha. Stock update ho gaya.`), buttons: dealButtons(done, shop.id, l) };
+        return {
+          text: say(
+            l,
+            `Done. Sold ${what} to ${other} for ${inr(done.total)}. They'll pay you by UPI; when they say they've paid, check your bank and confirm the payment in the app. Your stock updates then.`,
+            `Ho gaya. ${what} ${other} ko ${inr(done.total)} mein becha. Woh UPI se payment karenge; unke batane par bank mein dekh kar app mein payment confirm karein. Tab stock update hoga.`,
+          ),
+          buttons: dealButtons(done, shop.id, l),
+        };
       }
       if (action === "decline") return { text: say(l, `Declined ${other}'s request for ${what}.`, `${other} ki ${what} ki request mana ki.`), buttons: [b("MYDEALS", say(l, "My deals", "Mere deals"))] };
       return { text: say(l, `Cancelled your request for ${what}.`, `${what} ki request hata di.`), buttons: [b("DEALS", "Market")] };

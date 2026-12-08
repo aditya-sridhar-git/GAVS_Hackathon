@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { ListingFilter, SeedData, Store } from "./store";
-import type { AgentRun, AppUser, DealStatus, Distributor, JointProposal, Listing, MarketDeal, Order, OrderStatus, Shop, Sku, TransportBooking } from "../types";
+import type { ListingFilter, PaymentFilter, SeedData, Store } from "./store";
+import type { AgentRun, AppUser, DealStatus, Distributor, JointProposal, Listing, MarketDeal, MarketPayment, Order, OrderStatus, PaymentEvent, PaymentReport, PaymentStatus, Porter, Shop, Sku, TransportBooking, UpiChange } from "../types";
 
 // Server-only. Uses the service-role key; every table has RLS enabled with no
 // public policies, so the anon key can read nothing. Never import from a client component.
@@ -82,6 +82,27 @@ export class SupabaseStore implements Store {
     const { data, error } = await this.db.from("app_users").select("*").eq("id", id).maybeSingle();
     if (error) throw new Error(error.message);
     return (data as AppUser) ?? null;
+  }
+  async createPorter(p: Porter) {
+    const { error } = await this.db.from("porters").insert(p);
+    if (error) throw this.paymentsError(`porters: ${error.message}`);
+  }
+  async getPorter(id: string) {
+    const { data, error } = await this.db.from("porters").select("*").eq("id", id).maybeSingle();
+    if (error) throw this.paymentsError(`porters: ${error.message}`);
+    return (data as Porter) ?? null;
+  }
+  async listPorters(f: { clusterId?: string } = {}) {
+    let q = this.db.from("porters").select("*");
+    if (f.clusterId) q = q.eq("cluster_id", f.clusterId);
+    const { data, error } = await q.order("created_at", { ascending: true }).limit(500);
+    if (error) throw this.paymentsError(`porters: ${error.message}`);
+    return (data ?? []) as Porter[];
+  }
+  async updatePorter(id: string, patch: Partial<Porter>) {
+    const { id: _ignore, ...rest } = patch;
+    const { error } = await this.db.from("porters").update(rest).eq("id", id);
+    if (error) throw this.paymentsError(`porters: ${error.message}`);
   }
   async updateShop(id: string, patch: Partial<Shop>) {
     const { id: _ignore, ...rest } = patch;
@@ -217,6 +238,11 @@ export class SupabaseStore implements Store {
     if (error) throw new Error(error.message);
     return (data ?? []).length > 0;
   }
+  async flipDealFlag(id: string, flag: "reserved" | "stock_moved", from: boolean) {
+    const { data, error } = await this.db.from("market_deals").update({ [flag]: !from }).eq("id", id).eq(flag, from).select("id");
+    if (error) throw this.paymentsError(`market_deals: ${error.message}`);
+    return (data ?? []).length > 0;
+  }
   async setDealTransport(id: string, transport: TransportBooking, expectId: string | null) {
     let q = this.db.from("market_deals").update({ transport }).eq("id", id).eq("status", "accepted");
     q = expectId === null ? q.is("transport", null) : q.eq("transport->>id", expectId);
@@ -226,6 +252,77 @@ export class SupabaseStore implements Store {
       throw new Error(error.message);
     }
     return (data ?? []).length > 0;
+  }
+
+  private paymentsError(message: string): Error {
+    return /market_payments|payment_|upi_id_changes|porters/.test(message) ? new Error("Payments need the database update in supabase/migrations/0009_upi_payments.sql") : new Error(message);
+  }
+  async listPayments(f: PaymentFilter) {
+    // Page through everything: a capped read would drop the newest (still pending) payments.
+    const PAGE = 1000;
+    const out: MarketPayment[] = [];
+    for (let from = 0; ; from += PAGE) {
+      let q = this.db.from("market_payments").select("*");
+      q = "dealId" in f ? q.eq("deal_id", f.dealId) : q.eq("payee_kind", f.payee.kind).eq("payee_id", f.payee.id);
+      const { data, error } = await q.order("created_at", { ascending: true }).order("id").range(from, from + PAGE - 1);
+      if (error) throw this.paymentsError(`market_payments: ${error.message}`);
+      out.push(...((data ?? []) as MarketPayment[]));
+      if ((data ?? []).length < PAGE) return out;
+    }
+  }
+  async addPayment(p: MarketPayment) {
+    const { error } = await this.db.from("market_payments").insert(p);
+    if (error) throw this.paymentsError(`market_payments: ${error.message}`);
+  }
+  async getPayment(id: string) {
+    const { data, error } = await this.db.from("market_payments").select("*").eq("id", id).maybeSingle();
+    if (error) throw this.paymentsError(`market_payments: ${error.message}`);
+    return (data as MarketPayment) ?? null;
+  }
+  async updatePayment(id: string, patch: Partial<MarketPayment>, expectStatus: PaymentStatus) {
+    const { id: _ignore, ...rest } = patch;
+    const { data, error } = await this.db.from("market_payments").update(rest).eq("id", id).eq("status", expectStatus).select("id");
+    if (error) throw this.paymentsError(`market_payments: ${error.message}`);
+    return (data ?? []).length > 0;
+  }
+  async bindUtr(utr: string, paymentId: string) {
+    const { error } = await this.db.from("payment_utrs").insert({ utr, payment_id: paymentId });
+    if (!error) return "new" as const;
+    if (error.code !== "23505") throw this.paymentsError(`payment_utrs: ${error.message}`);
+    const { data, error: e2 } = await this.db.from("payment_utrs").select("payment_id").eq("utr", utr).maybeSingle();
+    if (e2) throw this.paymentsError(`payment_utrs: ${e2.message}`);
+    return (data as { payment_id: string } | null)?.payment_id === paymentId ? ("same" as const) : ("taken" as const);
+  }
+  async unbindUtr(utr: string, paymentId: string) {
+    const { error } = await this.db.from("payment_utrs").delete().eq("utr", utr).eq("payment_id", paymentId);
+    if (error) throw this.paymentsError(`payment_utrs: ${error.message}`);
+  }
+  async listUpiChanges(ownerKind: UpiChange["owner_kind"], ownerId: string) {
+    const { data, error } = await this.db.from("upi_id_changes").select("*").eq("owner_kind", ownerKind).eq("owner_id", ownerId).order("at", { ascending: true });
+    if (error) throw this.paymentsError(`upi_id_changes: ${error.message}`);
+    return (data ?? []) as UpiChange[];
+  }
+  async addUpiChange(c: UpiChange) {
+    const { error } = await this.db.from("upi_id_changes").insert(c);
+    if (error) throw this.paymentsError(`upi_id_changes: ${error.message}`);
+  }
+  async listPaymentReports(paymentId: string) {
+    const { data, error } = await this.db.from("payment_reports").select("*").eq("payment_id", paymentId).order("created_at", { ascending: true });
+    if (error) throw this.paymentsError(`payment_reports: ${error.message}`);
+    return (data ?? []) as PaymentReport[];
+  }
+  async addPaymentReport(r: PaymentReport) {
+    const { error } = await this.db.from("payment_reports").insert(r);
+    if (error) throw this.paymentsError(`payment_reports: ${error.message}`);
+  }
+  async listPaymentEvents(paymentId: string) {
+    const { data, error } = await this.db.from("payment_events").select("*").eq("payment_id", paymentId).order("at", { ascending: true });
+    if (error) throw this.paymentsError(`payment_events: ${error.message}`);
+    return (data ?? []) as PaymentEvent[];
+  }
+  async addPaymentEvent(e: PaymentEvent) {
+    const { error } = await this.db.from("payment_events").insert(e);
+    if (error) throw this.paymentsError(`payment_events: ${error.message}`);
   }
 
   async addAgentRun(r: AgentRun) {
@@ -368,7 +465,7 @@ export class SupabaseStore implements Store {
   private schemaOk = false;
   async checkSchema() {
     if (this.schemaOk) return;
-    const a = await this.db.from("shops").select("id,is_demo,link_code,link_code_expires,lat,lng,market_radius_km,share_insights").limit(1);
+    const a = await this.db.from("shops").select("id,is_demo,link_code,link_code_expires,lat,lng,market_radius_km,share_insights,upi_id,upi_updated_at").limit(1);
     if (a.error) throw new Error(`schema: ${a.error.message}`);
     const b = await this.db.from("app_users").select("id").limit(1);
     if (b.error) throw new Error(`schema: ${b.error.message}`);

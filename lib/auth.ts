@@ -43,9 +43,12 @@ export function validatePassword(p: string): string | null {
 // ---------------------------------------------------------------------------
 
 export interface SessionPayload {
-  s: string; // shop id
+  s: string; // shop id ("" in a porter session)
   u: string | null; // user id (null for demo shops)
   e: number; // expiry, epoch seconds
+  /** Absent in shop sessions (and in every cookie made before porters existed). */
+  k?: "porter";
+  p?: string; // porter id, in a porter session
 }
 
 export const SESSION_TTL_DAYS = 30;
@@ -109,6 +112,7 @@ export function verifySession(token: string | undefined, secret = sessionSecret(
   try {
     const p = JSON.parse(Buffer.from(body, "base64url").toString()) as SessionPayload;
     if (typeof p.s !== "string" || typeof p.e !== "number" || p.e * 1000 < now) return null;
+    if (p.k !== undefined && (p.k !== "porter" || typeof p.p !== "string" || typeof p.u !== "string")) return null;
     return p;
   } catch {
     return null;

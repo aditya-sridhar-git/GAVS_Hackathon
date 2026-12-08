@@ -22,3 +22,6 @@ export function withShopLock<T>(shopId: string, fn: () => Promise<T>): Promise<T
   return run;
 }
 
+
+/** One at a time for changes to one order (cancel, booking, payment). Take it after any shop lock, never before. */
+export const withDealLock = <T>(dealId: string, fn: () => Promise<T>): Promise<T> => withShopLock(`deal:${dealId}`, fn);

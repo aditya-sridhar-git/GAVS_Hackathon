@@ -1,10 +1,14 @@
+import { randomInt } from "node:crypto";
 import { CATALOG } from "@/data/catalog";
 import { isNeighbour } from "./cluster";
 import { directionsBetween, type Directions } from "./directions";
 import type { Store } from "./db/store";
 import { GuardrailError } from "./guardrails";
 import { buildSnapshot } from "./snapshot";
-import type { FareBreakdown, MarketDeal, Shop, Sku, TransportBooking, VehicleType } from "./types";
+import type { FareBreakdown, MarketDeal, MarketPayment, PaymentActor, Porter, Shop, Sku, TransportBooking, VehicleType } from "./types";
+import { logPaymentEvent } from "./payment-log";
+import { porterOptions, type PorterOption } from "./porters";
+import { withDealLock, withShopLock } from "./shop-lock";
 import { hashString, uid } from "./util";
 
 // Goods transport for accepted market deals: a vehicle picks the stock up at
@@ -205,8 +209,14 @@ export function tripStatus(b: TransportBooking, now: Date = new Date()): TripSta
     ["in_transit", "On the way to the buyer", pickup + loading],
     ["delivered", "Delivered", pickup + loading + trip],
   ];
-  const steps = marks.map(([stage, label, min]) => ({ stage, label, at: at(min), done: Date.parse(at(min)) <= now.getTime() }));
   if (b.status === "cancelled") return { stage: "cancelled", next_in_min: null, steps: [] };
+  if (b.provider === "direct") {
+    // A registered porter: nothing is simulated. Times not yet reached are estimates.
+    const real: Record<string, string | null | undefined> = { assigned: b.booked_at, at_pickup: b.picked_up_at, in_transit: b.picked_up_at, delivered: b.delivered_at };
+    const steps = marks.map(([stage, label, min]) => ({ stage, label, at: real[stage] ?? at(min), done: !!real[stage] }));
+    return { stage: b.delivered_at ? "delivered" : b.picked_up_at ? "in_transit" : "assigned", next_in_min: null, steps };
+  }
+  const steps = marks.map(([stage, label, min]) => ({ stage, label, at: at(min), done: Date.parse(at(min)) <= now.getTime() }));
   const current = [...steps].reverse().find((s) => s.done) ?? steps[0];
   const next = steps.find((s) => !s.done);
   return { stage: current.stage, next_in_min: next ? Math.max(1, Math.ceil((Date.parse(next.at) - now.getTime()) / 60_000)) : null, steps };
@@ -227,6 +237,8 @@ export interface TransportView {
   distance_km: number | null;
   weight: ShipmentWeight;
   vehicles: VehicleQuote[];
+  /** Registered porters nearby who can carry this load (no phone or UPI ID until booked). */
+  porters: PorterOption[];
   booking: TransportBooking | null;
   status: TripStatus | null;
   /** True when this shop booked it (and so pays for it). */
@@ -249,6 +261,7 @@ async function loadDeal(store: Store, shopId: string, dealId: string) {
 }
 
 async function view(
+  store: Store,
   seller: Shop,
   buyer: Shop,
   load: { name: string; qty: number; weight: ShipmentWeight },
@@ -284,6 +297,8 @@ async function view(
     distance_km: route.distance_km,
     weight: load.weight,
     vehicles: route.distance_km === null ? [] : quoteVehicles(route.distance_km, load.weight.total_kg),
+    // Anyone can open a demo shop, so demo shops never see (or book) real porters.
+    porters: route.distance_km === null || seller.is_demo || buyer.is_demo ? [] : await porterOptions(store, seller, load.weight.total_kg, route.distance_km),
     booking,
     status,
     mine: booking?.booked_by_shop_id === shopId,
@@ -295,7 +310,7 @@ async function view(
 /** Route, weight and a price for every vehicle; plus the booking if there is one. */
 export async function transportFor(store: Store, shopId: string, dealId: string, now: Date = new Date(), fetchImpl: typeof fetch = fetch): Promise<TransportView> {
   const { deal, seller, buyer, weight } = await loadDeal(store, shopId, dealId);
-  return view(seller, buyer, { name: deal.name, qty: deal.qty, weight }, deal, shopId, now, fetchImpl);
+  return view(store, seller, buyer, { name: deal.name, qty: deal.qty, weight }, deal, shopId, now, fetchImpl);
 }
 
 /** Price estimate for carrying `qty` of a neighbour's listing to my shop, before any deal exists. */
@@ -305,7 +320,7 @@ export async function transportEstimate(store: Store, shopId: string, listingId:
   if (!l || !me || !seller || seller.id === me.id || !isNeighbour(me, seller)) throw new GuardrailError("Listing not found", "not_allowed");
   const n = Math.max(1, Math.min(Math.floor(qty) || 1, l.qty_available || 1));
   const sku = await skuFor(store, seller.id, l.sku_id, l.name);
-  return view(seller, me, { name: l.name, qty: n, weight: dealWeight(n, sku) }, null, shopId, now, fetchImpl);
+  return view(store, seller, me, { name: l.name, qty: n, weight: dealWeight(n, sku) }, null, shopId, now, fetchImpl);
 }
 
 /** Adds (or, when cancelled, removes) the buyer's delivery fare on the deal's market order, so it counts against the weekly budget. */
@@ -321,10 +336,25 @@ export async function bookTransport(
   store: Store,
   shopId: string,
   dealId: string,
-  input: { vehicle: VehicleType; loading_help: boolean; expected_total?: number },
+  /** porter_id: book that registered porter directly (paid by UPI) instead of the provider. */
+  input: { vehicle: VehicleType; loading_help: boolean; expected_total?: number; porter_id?: string },
   now: Date = new Date(),
   provider: TransportProvider = transportProvider(),
   fetchImpl: typeof fetch = fetch,
+): Promise<TransportBooking> {
+  const buyerId = (await loadDeal(store, shopId, dealId)).deal.buyer_shop_id;
+  // The buyer's budget lock, then the order's, so a cancel can't slip in halfway through.
+  return withShopLock(buyerId, () => withDealLock(dealId, () => bookLocked(store, shopId, dealId, input, now, provider, fetchImpl)));
+}
+
+async function bookLocked(
+  store: Store,
+  shopId: string,
+  dealId: string,
+  input: { vehicle: VehicleType; loading_help: boolean; expected_total?: number; porter_id?: string },
+  now: Date,
+  provider: TransportProvider,
+  fetchImpl: typeof fetch,
 ): Promise<TransportBooking> {
   const { deal, seller, buyer, weight } = await loadDeal(store, shopId, dealId);
   if (deal.status !== "accepted") throw new GuardrailError("A vehicle can be booked once the deal is accepted", "bad_transition");
@@ -334,6 +364,14 @@ export async function bookTransport(
   const route = await directionsBetween(seller, buyer, fetchImpl);
   if (!route.from.point || !route.to.point || route.distance_km === null) throw new GuardrailError("Both shops need a location set in Settings to book a vehicle", "bad_transition");
   const loadingHelp = input.loading_help && v.loading_help !== null;
+  let porter: Porter | null = null;
+  if (input.porter_id) {
+    if (seller.is_demo || buyer.is_demo) throw new GuardrailError("Demo shops can't book real porters. Pick a vehicle from the list.", "not_allowed");
+    porter = await store.getPorter(input.porter_id);
+    const serves = porter ? (await porterOptions(store, seller, weight.total_kg, route.distance_km)).some((o) => o.porter_id === porter!.id) : false;
+    if (!porter || !serves) throw new GuardrailError("That porter can't take this job any more. Pick another porter or vehicle.", "invalid_item");
+    if (porter.vehicle !== v.type) throw new GuardrailError(`${porter.name} drives a ${vehicleOf(porter.vehicle).label}, not a ${v.label}`, "invalid_item");
+  }
   // The owner agreed to a price; if the route came back different, show the new one instead of charging it.
   const fare = fareFor(v, route.distance_km, loadingHelp);
   if (input.expected_total !== undefined && Math.round(input.expected_total) !== fare.total) {
@@ -350,20 +388,29 @@ export async function bookTransport(
     }
   }
 
-  const res = await provider.book(
-    {
-      vehicle: v,
-      distance_km: route.distance_km,
-      weight_kg: weight.total_kg,
-      loading_help: loadingHelp,
-      pickup: { name: seller.name, address: route.from.address, ...route.from.point },
-      drop: { name: buyer.name, address: route.to.address, ...route.to.point },
-    },
-    now,
-  );
+  const res = porter
+    ? {
+        provider_ref: `direct-${porter.id}-${now.getTime().toString(36)}`,
+        fare,
+        driver: { name: porter.name, phone: porter.phone, vehicle_number: porter.vehicle_number },
+        pickup_otp: String(randomInt(1000, 10000)),
+        tracking_url: null,
+      }
+    : await provider.book(
+        {
+          vehicle: v,
+          distance_km: route.distance_km,
+          weight_kg: weight.total_kg,
+          loading_help: loadingHelp,
+          pickup: { name: seller.name, address: route.from.address, ...route.from.point },
+          drop: { name: buyer.name, address: route.to.address, ...route.to.point },
+        },
+        now,
+      );
   const booking: TransportBooking = {
     id: uid("trp"),
-    provider: provider.name,
+    provider: porter ? "direct" : provider.name,
+    ...(porter ? { porter_id: porter.id } : {}),
     ...res,
     vehicle: v.type,
     weight_kg: weight.total_kg,
@@ -373,28 +420,94 @@ export async function bookTransport(
     status: "booked",
     booked_at: now.toISOString(),
     cancelled_at: null,
-    ...(provider.name === "mock-porter" ? { sim_speed: speed() } : {}),
+    ...(!porter && provider.name === "mock-porter" ? { sim_speed: speed() } : {}),
   };
   // Conditional on the booking we read, so two shops booking at once can't both win.
   if (!(await store.setDealTransport(deal.id, booking, deal.transport?.id ?? null))) {
-    await provider.cancel(booking.provider_ref);
+    if (!porter) await provider.cancel(booking.provider_ref);
     throw new GuardrailError("The other shop just booked a vehicle for this deal", "bad_transition");
   }
   if (buyerBooks) await chargeDelivery(store, deal, booking.fare.total);
+  if (porter) {
+    try {
+      await addDeliveryPayment(store, deal, booking, porter, shopId, now);
+    } catch (e) {
+      // No way to pay the porter: take the booking back rather than leave a job nobody can settle.
+      console.error("delivery payment not saved; undoing booking", deal.id, e);
+      await store.setDealTransport(deal.id, { ...booking, status: "cancelled", cancelled_at: now.toISOString() }, booking.id);
+      if (buyerBooks) await chargeDelivery(store, deal, -booking.fare.total);
+      throw e;
+    }
+  }
   return booking;
+}
+
+/** The fee the booking shop owes a registered porter, with the porter's UPI ID as it is now. */
+async function addDeliveryPayment(store: Store, deal: MarketDeal, booking: TransportBooking, porter: Porter, payerShopId: string, now: Date): Promise<void> {
+  const payment: MarketPayment = {
+    id: uid("pay"),
+    deal_id: deal.id,
+    kind: "delivery",
+    booking_id: booking.id,
+    payer_shop_id: payerShopId,
+    payee_kind: "porter",
+    payee_id: porter.id,
+    payee_name: porter.name,
+    payee_upi: porter.upi_id ?? null,
+    amount: booking.fare.total,
+    status: "pending",
+    utr: null,
+    disputed: false,
+    created_at: now.toISOString(),
+    claimed_at: null,
+    confirmed_at: null,
+  };
+  await store.addPayment(payment);
+  await logPaymentEvent(store, payment.id, null, "pending", { kind: "shop", id: payerShopId }, payment.created_at);
 }
 
 /** Cancels a booking before the goods are picked up. Only the shop that booked it can cancel. */
 export async function cancelTransport(store: Store, shopId: string, dealId: string, now: Date = new Date(), provider: TransportProvider = transportProvider()): Promise<TransportBooking> {
-  const { deal } = await loadDeal(store, shopId, dealId);
-  const b = deal.transport;
-  if (!b || b.status !== "booked") throw new GuardrailError("No vehicle is booked for this deal", "bad_transition");
-  if (b.booked_by_shop_id !== shopId) throw new GuardrailError("Only the shop that booked the vehicle can cancel it", "not_allowed");
+  return withDealLock(dealId, async () => {
+    const { deal } = await loadDeal(store, shopId, dealId);
+    const b = deal.transport;
+    if (!b || b.status !== "booked") throw new GuardrailError("No vehicle is booked for this deal", "bad_transition");
+    if (b.booked_by_shop_id !== shopId) throw new GuardrailError("Only the shop that booked the vehicle can cancel it", "not_allowed");
+    return endBooking(store, deal, b, { kind: "shop", id: shopId }, now, provider);
+  });
+}
+
+/** A registered porter turns down a job they were booked for, before picking the goods up. */
+export async function porterDecline(store: Store, porterId: string, dealId: string, now: Date = new Date()): Promise<TransportBooking> {
+  return withDealLock(dealId, async () => {
+    const deal = await store.getDeal(dealId);
+    const b = deal?.transport;
+    if (!deal || !b || b.provider !== "direct" || b.porter_id !== porterId) throw new GuardrailError("Job not found", "not_allowed");
+    if (b.status !== "booked") throw new GuardrailError("This job was already cancelled", "bad_transition");
+    return endBooking(store, deal, b, { kind: "porter", id: porterId }, now, transportProvider());
+  });
+}
+
+/**
+ * Cancels a booking before pickup. A porter's unpaid delivery fee is cancelled with it; once the
+ * shop has said it paid the porter, the booking stays (sort it out, or Report a problem).
+ */
+async function endBooking(store: Store, deal: MarketDeal, b: TransportBooking, actor: PaymentActor, now: Date, provider: TransportProvider): Promise<TransportBooking> {
   const stage = tripStatus(b, now).stage;
   if (stage === "in_transit" || stage === "delivered") throw new GuardrailError("The goods are already picked up", "bad_transition");
-  const cancelled: TransportBooking = { ...b, status: "cancelled", cancelled_at: now.toISOString() };
+  const fees = b.provider === "direct" ? (await store.listPayments({ dealId: deal.id })).filter((p) => p.kind === "delivery" && p.booking_id === b.id) : [];
+  if (fees.some((p) => p.status === "claimed" || p.status === "confirmed")) {
+    throw new GuardrailError("The delivery fee is already marked paid, so this booking can't be cancelled here. Sort it out with the porter, or use Report a problem.", "bad_transition");
+  }
+  const at = now.toISOString();
+  const cancelled: TransportBooking = { ...b, status: "cancelled", cancelled_at: at };
   if (!(await store.setDealTransport(deal.id, cancelled, b.id))) throw new GuardrailError("This booking just changed. Reload and try again.", "bad_transition");
-  await provider.cancel(b.provider_ref);
+  if (b.provider !== "direct") await provider.cancel(b.provider_ref);
+  for (const p of fees) {
+    if (p.status === "pending" && (await store.updatePayment(p.id, { status: "cancelled" }, "pending"))) {
+      await logPaymentEvent(store, p.id, "pending", "cancelled", actor, at, { note: actor.kind === "porter" ? "Porter declined the job" : "Booking cancelled" });
+    }
+  }
   if (b.booked_by_shop_id === deal.buyer_shop_id) await chargeDelivery(store, deal, -b.fare.total);
   return cancelled;
 }

@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
 import { haversineKm, isNeighbour, nearbySnapshots } from "@/lib/cluster";
 import { MemoryStore } from "@/lib/db/memory";
 import { GuardrailError } from "@/lib/guardrails";
@@ -112,14 +115,15 @@ describe("deals", () => {
     await store.addEvents([{ id: "ev-count", shop_id: "shop-sharma", sku_id: l.sku_id, type: "level", qty: 1, source: "web", ts: NOW.toISOString() }]);
     await expect(decideDeal(store, "shop-sharma", deal.id, "accept", NOW)).rejects.toThrow(/about 1/);
     expect((await store.getDeal(deal.id))!.status).toBe("requested");
-    expect((await store.getListing(l.id))!.qty_available).toBe(5);
+    // The 3 stay held for this buyer while the seller decides.
+    expect((await store.getListing(l.id))!.qty_available).toBe(2);
     // Withdrawing declines the open request and reports it.
     const told: string[] = [];
     await updateMyListing(store, "shop-sharma", l.id, { action: "withdraw" }, NOW, (d) => told.push(d.id));
     expect(told).toEqual([deal.id]);
   });
 
-  it("moves stock and charges the buyer's budget on accept", async () => {
+  it("charges the buyer's budget on accept, but moves no stock until the goods are paid for", async () => {
     const l = await listForBuyer(store, "shop-sharma", "shop-lakshmi");
     const sellerSnap = (await buildSnapshot(store, "shop-sharma", NOW))!;
     const sellerBefore = sellerSnap.inventory.find((r) => r.sku.id === l.sku_id)!.stats.stock;
@@ -131,17 +135,62 @@ describe("deals", () => {
     const done = await decideDeal(store, "shop-sharma", deal.id, "accept", NOW);
     expect(done.status).toBe("accepted");
 
+    // Reserved at Buy, not taken again on accept.
     expect((await store.getListing(l.id))!.qty_available).toBe(2);
     const seller = (await buildSnapshot(store, "shop-sharma", NOW))!;
     const buyer = (await buildSnapshot(store, "shop-lakshmi", NOW))!;
-    expect(seller.inventory.find((r) => r.sku.id === l.sku_id)!.stats.stock).toBeCloseTo(sellerBefore - 3, 0);
+    expect(seller.inventory.find((r) => r.sku.id === l.sku_id)!.stats.stock).toBeCloseTo(sellerBefore, 0);
     expect(buyer.budget.committed_7d).toBe(buyerBefore.budget.committed_7d + deal.total);
     expect(buyer.orders.some((o) => o.id === done.order_id && o.status === "approved")).toBe(true);
-    expect((await store.listBatches("shop-lakshmi")).some((b) => b.sku_id === l.sku_id && b.qty_in === 3 && b.unit_cost === l.unit_price)).toBe(true);
-    // Not a write-off for the seller.
-    expect(seller.metrics.writeoff_value_30d).toBe(sellerSnap.metrics.writeoff_value_30d);
+    expect((await store.listBatches("shop-lakshmi")).some((b) => b.sku_id === l.sku_id && b.qty_in === 3)).toBe(false);
 
     await expect(decideDeal(store, "shop-sharma", deal.id, "accept", NOW)).rejects.toThrow(GuardrailError);
+  });
+
+  it("still takes the units on accept for a request made before holds existed", async () => {
+    const l = await listForBuyer(store, "shop-sharma", "shop-lakshmi");
+    await store.addDeal({
+      id: "deal-old", listing_id: l.id, seller_shop_id: "shop-sharma", buyer_shop_id: "shop-lakshmi", sku_id: l.sku_id, name: l.name,
+      qty: 2, unit_price: l.unit_price, total: Math.round(2 * l.unit_price), expiry_date: l.expiry_date, status: "requested", order_id: null,
+      created_at: NOW.toISOString(), decided_at: null,
+    });
+    await decideDeal(store, "shop-sharma", "deal-old", "accept", NOW);
+    expect((await store.getListing(l.id))!.qty_available).toBe(3);
+  });
+
+  it("holds the units on Buy, so a second buyer can't take the last ones", async () => {
+    const l = await listForBuyer(store, "shop-sharma", "shop-lakshmi"); // 5 listed
+    const d = await requestDeal(store, "shop-lakshmi", l.id, 5, NOW);
+    expect(d.reserved).toBe(true);
+    const after = (await store.getListing(l.id))!;
+    expect(after.qty_available).toBe(0);
+    expect(after.status).toBe("sold_out");
+    await expect(requestDeal(store, "shop-balaji", l.id, 1, NOW)).rejects.toThrow(/no longer available/);
+  });
+
+  it("lets only one of two simultaneous buyers have the last units", async () => {
+    const l = await listForBuyer(store, "shop-sharma", "shop-lakshmi");
+    const results = await Promise.allSettled([requestDeal(store, "shop-lakshmi", l.id, 4, NOW), requestDeal(store, "shop-balaji", l.id, 4, NOW)]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect((await store.getListing(l.id))!.qty_available).toBe(1);
+  });
+
+  it("gives the units back when the seller declines or the buyer cancels a request", async () => {
+    const l = await listForBuyer(store, "shop-sharma", "shop-lakshmi");
+    const a = await requestDeal(store, "shop-lakshmi", l.id, 5, NOW);
+    await decideDeal(store, "shop-sharma", a.id, "decline", NOW);
+    let now = (await store.getListing(l.id))!;
+    expect(now.qty_available).toBe(5);
+    expect(now.status).toBe("active");
+
+    const b = await requestDeal(store, "shop-balaji", l.id, 2, NOW);
+    expect((await store.getListing(l.id))!.qty_available).toBe(3);
+    await decideDeal(store, "shop-balaji", b.id, "cancel", NOW);
+    now = (await store.getListing(l.id))!;
+    expect(now.qty_available).toBe(5);
+    // Releasing twice (a repeated cancel) gives nothing extra back.
+    await expect(decideDeal(store, "shop-balaji", b.id, "cancel", NOW)).rejects.toThrow(GuardrailError);
+    expect((await store.getListing(l.id))!.qty_available).toBe(5);
   });
 
   it("refuses requests over budget, over quantity, duplicates and out of radius", async () => {

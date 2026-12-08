@@ -1,6 +1,7 @@
 import type {
   AgentRun,
   AppUser,
+  Porter,
   Batch,
   Bill,
   CreditEntry,
@@ -9,13 +10,18 @@ import type {
   JointProposal,
   Listing,
   MarketDeal,
+  MarketPayment,
   Order,
+  PaymentEvent,
+  PaymentReport,
+  PaymentStatus,
   OrderStatus,
   Shop,
   Sku,
   SkuAlias,
   StockEvent,
   TransportBooking,
+  UpiChange,
 } from "../types";
 
 export interface SeedData {
@@ -31,6 +37,9 @@ export interface SeedData {
   listings: Listing[];
   deals: MarketDeal[];
 }
+
+/** A deal's payments, or every payment owed to one shop or porter. */
+export type PaymentFilter = { dealId: string } | { payee: { kind: "shop" | "porter"; id: string } };
 
 export interface ListingFilter {
   sellerIds?: string[];
@@ -59,6 +68,13 @@ export interface Store {
   createUser(user: AppUser): Promise<void>;
   findUserByUsername(username: string): Promise<AppUser | null>;
   getUser(id: string): Promise<AppUser | null>;
+
+  /** Porters (delivery drivers with their own login). */
+  createPorter(p: Porter): Promise<void>;
+  getPorter(id: string): Promise<Porter | null>;
+  /** All porters, or those in one cluster (PIN code). */
+  listPorters(f?: { clusterId?: string }): Promise<Porter[]>;
+  updatePorter(id: string, patch: Partial<Porter>): Promise<void>;
 
   listCustomSkus(shopId: string): Promise<Sku[]>;
   addCustomSku(sku: Sku): Promise<void>;
@@ -96,11 +112,35 @@ export interface Store {
   getDeal(id: string): Promise<MarketDeal | null>;
   addDeal(deal: MarketDeal): Promise<void>;
   updateDeal(id: string, patch: Partial<MarketDeal>, expectStatus?: DealStatus): Promise<boolean>;
+  /** Flips a deal's flag only if it currently is `from`, atomically, so a one-time step runs once. */
+  flipDealFlag(id: string, flag: "reserved" | "stock_moved", from: boolean): Promise<boolean>;
   /**
    * Sets an accepted deal's vehicle booking, only if its current booking id is
    * still `expectId` (null = none). False when someone else changed it first.
    */
   setDealTransport(id: string, transport: TransportBooking, expectId: string | null): Promise<boolean>;
+
+  /** Market payments. Writes go through lib/marketplace.ts and lib/payments.ts only. Oldest first. */
+  listPayments(filter: PaymentFilter): Promise<MarketPayment[]>;
+  addPayment(p: MarketPayment): Promise<void>;
+  getPayment(id: string): Promise<MarketPayment | null>;
+  /** Conditional update: applies only if the payment is still in `expectStatus`. */
+  updatePayment(id: string, patch: Partial<MarketPayment>, expectStatus: PaymentStatus): Promise<boolean>;
+  /**
+   * Ties a UTR to one payment for good (atomic: a unique key). "new" = just tied to this payment,
+   * "same" = already tied to this payment, "taken" = tied to another payment.
+   */
+  bindUtr(utr: string, paymentId: string): Promise<"new" | "same" | "taken">;
+  /** Undoes a "new" bindUtr whose claim then failed. Only removes it if it still points at `paymentId`. */
+  unbindUtr(utr: string, paymentId: string): Promise<void>;
+  /** UPI ID changes for one shop or porter, oldest first. */
+  listUpiChanges(ownerKind: UpiChange["owner_kind"], ownerId: string): Promise<UpiChange[]>;
+  addUpiChange(c: UpiChange): Promise<void>;
+  listPaymentReports(paymentId: string): Promise<PaymentReport[]>;
+  addPaymentReport(r: PaymentReport): Promise<void>;
+  /** Append-only history of a payment, oldest first. */
+  listPaymentEvents(paymentId: string): Promise<PaymentEvent[]>;
+  addPaymentEvent(e: PaymentEvent): Promise<void>;
 
   /** Joint orders. Writes go through lib/joint.ts only. Open or recent proposals, newest first. */
   listJointProposals(): Promise<JointProposal[]>;
