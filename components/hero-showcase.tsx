@@ -56,14 +56,14 @@ export function HeroShowcase() {
       <div className="origin-center scale-[0.6] [perspective:1600px] sm:scale-[0.82] lg:scale-100">
         <div ref={stage} className="relative h-[520px] w-[252px] [transform-style:preserve-3d]" style={{ transform: "rotateX(7deg) rotateY(-16deg)" }}>
           {/* Glow + ground shadow behind the phone */}
-          <div className="absolute -inset-24 rounded-full bg-[radial-gradient(circle,rgba(52,211,153,0.35),rgba(240,120,42,0.10)_45%,transparent_70%)] blur-2xl" style={z(-180)} />
-          <div className="absolute -bottom-16 left-1/2 h-10 w-72 -translate-x-1/2 rounded-[50%] bg-navy/30 blur-2xl" style={z(-120)} />
+          <div className="absolute -inset-x-10 inset-y-6 border-2 border-ink bg-brand" style={z(-180)} />
+          <div className="absolute -bottom-16 left-1/2 h-10 w-72 -translate-x-1/2 bg-transparent" style={z(-120)} />
 
           <Phone />
 
           {/* Floating moments */}
           <Layer className="-left-[150px] top-[96px]" depth={150} delay="0s">
-            <div className="w-[220px] rounded-3xl bg-white p-3.5 shadow-[0_30px_60px_-24px_rgba(14,47,63,0.45)]">
+            <div className="w-[220px] rounded-md bg-white p-3.5 shadow-[5px_5px_0_0_var(--ink)] border-2 border-ink">
               <div className="flex items-start gap-3">
                 <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-critical-soft text-critical">
                   <div className="text-center leading-none">
@@ -76,12 +76,12 @@ export function HeroShowcase() {
                   <div className="text-xs text-ink-3">6 pcs · ₹1,657 at risk</div>
                 </div>
               </div>
-              <div className="mt-3 inline-flex rounded-full bg-warning-soft px-2.5 py-1 text-[11px] font-semibold text-warning-text">Sell at ₹242 (−15%)</div>
+              <div className="mt-3 inline-flex rounded-md bg-warning-soft px-2.5 py-1 text-[11px] font-semibold text-warning-text">Sell at ₹242 (−15%)</div>
             </div>
           </Layer>
 
           <Layer className="-right-[214px] top-[14px]" depth={200} delay="1.1s">
-            <div className="w-[236px] rounded-3xl bg-[#efe7dc] p-3 shadow-[0_30px_60px_-24px_rgba(14,47,63,0.45)]">
+            <div className="w-[236px] rounded-md bg-[#efe7dc] p-3 shadow-[5px_5px_0_0_var(--ink)] border-2 border-ink">
               <div className="mb-2 flex items-center gap-2 px-1 text-[11px] text-ink-3">
                 <span className="grid h-5 w-5 place-items-center rounded-full bg-[#25d366]">
                   <MessageCircle className="h-3 w-3 text-[#04140d]" />
@@ -96,7 +96,7 @@ export function HeroShowcase() {
           </Layer>
 
           <Layer className="-right-[196px] bottom-[70px]" depth={110} delay="2.2s">
-            <div className="flex w-[210px] items-center gap-3 rounded-3xl bg-white p-3.5 shadow-[0_30px_60px_-24px_rgba(14,47,63,0.45)]">
+            <div className="flex w-[210px] items-center gap-3 rounded-md bg-white p-3.5 shadow-[5px_5px_0_0_var(--ink)] border-2 border-ink">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-good-soft text-good-text">
                 <CheckCheck className="h-5 w-5" />
               </span>
@@ -108,7 +108,7 @@ export function HeroShowcase() {
           </Layer>
 
           <Layer className="-left-[96px] bottom-[34px]" depth={230} delay="0.6s">
-            <div className="rounded-full bg-white px-3.5 py-2 text-xs shadow-[0_20px_40px_-18px_rgba(14,47,63,0.45)]">
+            <div className="rounded-md bg-white px-3.5 py-2 text-xs font-bold shadow-[5px_5px_0_0_var(--ink)] border-2 border-ink">
               🪔 Festival demand <b className="text-brand">×1.8</b>
             </div>
           </Layer>
@@ -131,9 +131,8 @@ function Layer({ className, depth, delay, children }: { className: string; depth
 /** A miniature of the real dashboard. */
 function Phone() {
   return (
-    <div className="absolute inset-0 rounded-[2.6rem] bg-gradient-to-b from-[#1d4458] to-[#0e2f3f] p-[7px] shadow-[0_50px_100px_-30px_rgba(14,47,63,0.6)]" style={z(0)}>
+    <div className="absolute inset-0 rounded-[2.6rem] bg-ink p-[7px] shadow-[12px_12px_0_0_var(--ink)]" style={z(0)}>
       <div className="relative h-full w-full overflow-hidden rounded-[2.2rem] bg-bg ring-1 ring-white/5">
-        <div className="absolute inset-0 bg-[radial-gradient(18rem_10rem_at_100%_0%,rgba(240,120,42,0.10),transparent),radial-gradient(16rem_10rem_at_0%_0%,rgba(30,159,98,0.14),transparent)]" />
         <div className="relative px-3.5 pt-3 text-[10px]">
           {/* status bar + notch */}
           <div className="flex items-center justify-between text-[9px] font-semibold text-ink-2">
@@ -170,7 +169,7 @@ function Phone() {
               ["12", "MTR Rava Idli", "Return", "bg-warning-soft text-warning-text", "bg-series-1/15 text-series-1"],
               ["16", "Dettol Handwash", "Return", "bg-warning-soft text-warning-text", "bg-series-1/15 text-series-1"],
             ].map(([d, n, a, dc, ac]) => (
-              <div key={n} className="w-[112px] shrink-0 rounded-xl bg-white shadow-sm p-2">
+              <div key={n} className="w-[112px] shrink-0 rounded-xl bg-white border-[1.5px] border-ink p-2">
                 <div className={`grid h-7 w-7 place-items-center rounded-lg text-[11px] font-bold ${dc}`}>{d}</div>
                 <div className="mt-1.5 truncate text-[10px] font-medium">{n}</div>
                 <div className={`mt-1 inline-flex rounded-full px-1.5 py-0.5 text-[8px] font-semibold ${ac}`}>{a}</div>
@@ -178,7 +177,7 @@ function Phone() {
             ))}
           </div>
 
-          <div className="mt-2.5 rounded-2xl bg-white shadow-sm p-2.5">
+          <div className="mt-2.5 rounded-2xl bg-white border-[1.5px] border-ink p-2.5">
             <div className="text-[8px] text-ink-3">Left this week</div>
             <div className="text-[16px] font-semibold leading-tight">₹14,280</div>
             <div className="mt-1.5 flex h-1.5 gap-[2px] overflow-hidden rounded-full bg-surface-3">
@@ -192,7 +191,7 @@ function Phone() {
         </div>
 
         {/* mini tab bar */}
-        <div className="absolute inset-x-2.5 bottom-2.5 grid grid-cols-5 items-center rounded-2xl bg-white shadow-md py-1.5 text-ink-3">
+        <div className="absolute inset-x-2.5 bottom-2.5 grid grid-cols-5 items-center rounded-2xl bg-white border-2 border-ink py-1.5 text-ink-3">
           {[Home, Package, Camera, ClipboardList, MessageCircle].map((Icon, i) =>
             i === 2 ? (
               <span key={i} className="btn-glow mx-auto -my-3 grid h-8 w-8 place-items-center rounded-xl text-brand-ink">

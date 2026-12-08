@@ -263,3 +263,43 @@ export interface TransportBooking {
 /** Orders created by an accepted market deal carry this note prefix. Their stock is already on the shelf. */
 export const MARKET_ORDER_NOTE = "market:";
 export const isMarketOrder = (o: Pick<Order, "note">): boolean => !!o.note?.startsWith(MARKET_ORDER_NOTE);
+
+/** One item in a joint order: what the shop that started it is ordering. */
+export interface JointItem {
+  sku_id: string;
+  name: string;
+  unit_cost: number;
+  distributor_name: string;
+  /** The starting shop's own quantity. */
+  qty: number;
+}
+
+/** A neighbour's "add me in": `qty` of one item. A later pledge for the same item replaces it. */
+export interface JointPledge {
+  shop_id: string;
+  shop_name: string;
+  sku_id: string;
+  qty: number;
+  at: string;
+}
+
+export type JointStatus = "open" | "closed";
+
+/**
+ * "Shall we order these together?" sent by one shop to every neighbour shop.
+ * Neighbours add their quantity per item; the starting shop then places one bigger order.
+ * Pledges live inside the row; `version` makes concurrent pledges safe (compare-and-set).
+ */
+export interface JointProposal {
+  id: string;
+  shop_id: string;
+  shop_name: string;
+  status: JointStatus;
+  items: JointItem[];
+  pledges: JointPledge[];
+  /** Neighbour shop ids it was sent to. */
+  sent_to: string[];
+  version: number;
+  created_at: string;
+  expires_at: string;
+}

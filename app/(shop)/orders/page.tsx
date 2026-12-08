@@ -5,11 +5,12 @@ import { DirectionsButton } from "@/components/directions";
 import { TransportButton } from "@/components/transport";
 import { CountUp } from "@/components/count-up";
 import { OrderCard } from "@/components/order-card";
-import { ShareJoint } from "@/components/share-joint";
+import { CloseJoint, JoinItem, ShareJoint } from "@/components/share-joint";
 import { Badge, Card, Empty, SectionTitle } from "@/components/ui";
 import { findJointOpportunities, findTransferOffers, nearbySnapshots } from "@/lib/cluster";
 import { getStore } from "@/lib/db";
 import { t, type Key } from "@/lib/i18n";
+import { jointFor, jointTotals } from "@/lib/joint";
 import { requireShop } from "@/lib/session";
 import { isMarketOrder } from "@/lib/types";
 import { inr } from "@/lib/util";
@@ -23,6 +24,10 @@ export default async function OrdersPage() {
   const lines = snap.pending.flatMap((o) => o.items.map((i) => ({ sku_id: i.sku_id, name: i.name, qty: i.qty, unit_cost: i.unit_cost, distributor_name: o.distributor_name })));
   const joint = shop.open_to_joint_orders ? findJointOpportunities(snap, snaps, lines) : [];
   const transfers = shop.open_to_joint_orders ? findTransferOffers(snap, snaps) : [];
+  const { incoming, mine } = shop.open_to_joint_orders ? await jointFor(getStore(), shop) : { incoming: [], mine: null };
+  const usualQty = (skuId: string) =>
+    Math.max(snap.plan.lines.find((l) => l.sku_id === skuId)?.qty ?? 0, snap.pending.flatMap((o) => o.items).filter((i) => i.sku_id === skuId).reduce((s, i) => s + i.qty, 0));
+  const openTill = (iso: string) => new Date(iso).toLocaleString(L === "hi" ? "hi-IN" : "en-IN", { timeZone: "Asia/Kolkata", weekday: "short", hour: "numeric", minute: "2-digit" });
   const history = snap.orders.filter((o) => o.status !== "pending_approval").slice(0, 15);
   // Market orders link to the deal, which names the seller to get directions to.
   const dealById = new Map(history.some(isMarketOrder) ? (await getStore().listDeals(shop.id)).map((d) => [d.id, d]) : []);
@@ -88,9 +93,65 @@ export default async function OrdersPage() {
               </li>
             ))}
           </ul>
-          <ShareJoint shopName={shop.name} lines={joint.slice(0, 6).map((j) => ({ name: j.name, combined_qty: j.combined_qty }))} lang={L} />
+          <ShareJoint shopName={shop.name} lines={joint.slice(0, 6).map((j) => ({ name: j.name, combined_qty: j.combined_qty }))} lang={L} resend={!!mine} />
         </Card>
       )}
+
+      {mine &&
+        (() => {
+          const tot = jointTotals(mine);
+          return (
+            <Card delay={210}>
+              <SectionTitle icon={Users} right={<Badge tone={tot.shopsJoined ? "good" : "neutral"}>{t("jo_joined", L, { n: tot.shopsJoined })}</Badge>}>
+                {t("jo_mineTitle", L)}
+              </SectionTitle>
+              <p className="-mt-1 mb-2 text-xs text-ink-3">{t("jo_openTill", L, { t: openTill(mine.expires_at) })}</p>
+              {tot.shopsJoined === 0 && <p className="mb-2 text-sm text-ink-2">{t("jo_noneYet", L)}</p>}
+              <ul className="space-y-2">
+                {tot.items.map((it) => (
+                  <li key={it.sku_id} className="rounded-2xl bg-surface-2 px-3 py-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="truncate text-sm font-medium">{it.name}</span>
+                      <span className="tabular shrink-0 text-sm font-semibold">{t("pcs", L, { n: it.combined_qty })}</span>
+                    </div>
+                    <div className="tabular truncate text-xs text-ink-3">
+                      {[t("jo_you", L, { n: it.qty }), ...it.pledges.map((p) => `${p.shop_name} ${p.qty}`)].join(" + ")} · {inr(it.combined_value)}
+                      {it.rate > 0 && ` · ${t("jo_bulk", L, { r: Math.round(it.rate * 1000) / 10 })}`}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <CloseJoint id={mine.id} lang={L} />
+            </Card>
+          );
+        })()}
+
+      {incoming.map((p) => {
+        const tot = jointTotals(p);
+        return (
+          <Card key={p.id} delay={220}>
+            <SectionTitle icon={Users} right={<span className="text-xs text-ink-3">{t("jo_openTill", L, { t: openTill(p.expires_at) })}</span>}>
+              {t("jo_incomingTitle", L)}
+            </SectionTitle>
+            <p className="-mt-1 mb-2 text-sm text-ink-2">{t("jo_incomingSub", L, { s: p.shop_name })}</p>
+            <ul className="space-y-2">
+              {tot.items.map((it) => {
+                const mineQty = it.pledges.find((x) => x.shop_id === shop.id)?.qty ?? 0;
+                return (
+                  <li key={it.sku_id} className="rounded-2xl bg-surface-2 px-3 py-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="truncate text-sm font-medium">{it.name}</span>
+                      <span className="tabular shrink-0 text-xs text-ink-3">{inr(it.unit_cost)}/pc</span>
+                    </div>
+                    <div className="tabular truncate text-xs text-ink-3">{t("jo_theyOrder", L, { s: p.shop_name, n: it.qty, t: t("pcs", L, { n: it.combined_qty }) })}</div>
+                    <JoinItem id={p.id} skuId={it.sku_id} initial={usualQty(it.sku_id)} mine={mineQty} lang={L} />
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        );
+      })}
 
       {transfers.length > 0 && (
         <Card delay={240}>

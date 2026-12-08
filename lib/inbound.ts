@@ -13,6 +13,7 @@ import type { Shop } from "./types";
 import { inr, istDate, round } from "./util";
 import { rateLimited } from "./rate-limit";
 import { parseCommand, runCommand } from "./wa-commands";
+import { notifyPledge } from "./joint-notify";
 import type { WaReply } from "./wa-reply";
 
 // Approvals spend money, so only a reply that is *just* the keyword counts (or a tapped YES/NO
@@ -52,6 +53,7 @@ export async function handleInbound(store: Store, shop: Shop, msg: Inbound): Pro
       notify: {
         deal: (d, e) => notifyDeal(store, d, e),
         transport: (d, b, e) => notifyTransport(store, d, b, e),
+        pledge: (p, from, sku, qty) => notifyPledge(store, p, from, sku, qty),
       },
     });
   }

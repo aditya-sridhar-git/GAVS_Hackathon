@@ -14,11 +14,11 @@ import type { Lang } from "@/lib/types";
 import { cn, inr } from "@/lib/util";
 
 const ACTION_STYLE: Record<string, string> = {
-  return: "bg-series-1/12 text-series-1",
+  return: "bg-[#dbe3ff] text-series-1",
   discount: "bg-warning-soft text-warning-text",
-  bundle: "bg-brand-soft text-brand",
+  bundle: "bg-brand text-ink",
   writeoff: "bg-critical-soft text-critical",
-  transfer: "bg-brand-soft text-brand",
+  transfer: "bg-brand text-ink",
 };
 
 export default async function Dashboard() {
@@ -47,13 +47,13 @@ export default async function Dashboard() {
       {/* Greeting */}
       <div className="rise flex items-end justify-between gap-3">
         <div>
-          <p className="text-sm text-ink-3">{new Date().toLocaleDateString(L === "hi" ? "hi-IN" : "en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "short" })}</p>
-          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.03em]">
+          <p className="mono text-[10.5px] font-bold text-ink-3">{new Date().toLocaleDateString(L === "hi" ? "hi-IN" : "en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "short" })}</p>
+          <h1 className="mt-1 text-[2rem]">
             {hello}, {shop.owner_name.split(" ")[0]}
           </h1>
         </div>
         {fest && (
-          <span className="paper inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium">
+          <span className="paper inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold">
             🪔 <span className="max-w-[9rem] truncate">{fest.name.split(" / ")[0]}</span>
             <span className="font-semibold text-brand">{fest.days_away}d</span>
           </span>
@@ -61,12 +61,12 @@ export default async function Dashboard() {
       </div>
 
       {/* Hero: the day's khata page */}
-      <section className="rise khata overflow-hidden rounded-[24px] p-5" style={{ ["--d" as string]: "40ms" }}>
-        <div className="flex items-center gap-2 text-sm text-ink-2">
-          <span className={cn("h-1.5 w-1.5 rounded-full bg-critical", m.value_at_risk > 0 && "pulse-dot")} />
+      <section className="rise khata overflow-hidden rounded-md p-5" style={{ ["--d" as string]: "40ms" }}>
+        <div className="mono flex items-center gap-2 text-[11px] font-bold text-brand">
+          <span className={cn("h-2 w-2 bg-critical", m.value_at_risk > 0 && "pulse-dot")} />
           {t("moneyAtRisk", L)}
         </div>
-        <div className="tabular mt-2 text-[3rem] font-semibold leading-none tracking-[-0.04em]">
+        <div className="tabular mt-3 font-display text-[3.4rem] font-black leading-none tracking-[-0.04em]">
           <CountUp value={m.value_at_risk} prefix="₹" />
         </div>
         <p className="mt-3 max-w-[30ch] text-sm text-ink-2">
@@ -92,8 +92,8 @@ export default async function Dashboard() {
 
       {/* Drafts waiting */}
       {snap.pending.length > 0 && (
-        <Link href="/orders" className="rise lift flex items-center gap-3 rounded-[22px] bg-[#fff8e8] p-4 shadow-[0_0_0_1px_rgba(220,154,18,0.28),0_1px_2px_rgba(143,91,0,0.06)] transition-transform active:scale-[0.98]" style={{ ["--d" as string]: "100ms" }}>
-          <span className="grid h-10 w-10 place-items-center rounded-[14px] bg-white text-lg shadow-[0_0_0_1px_rgba(220,154,18,0.2)]">🧾</span>
+        <Link href="/orders" className="rise lift flex items-center gap-3 paper rounded-md bg-warning-soft p-4 transition-transform" style={{ ["--d" as string]: "100ms" }}>
+          <span className="grid h-10 w-10 place-items-center rounded-md border-2 border-ink bg-white text-lg">🧾</span>
           <span className="min-w-0 flex-1">
             <span className="block font-semibold">{tn(snap.pending.length, "draftToApprove", "draftsToApprove", L)}</span>
             <span className="tabular block text-sm text-ink-2">{inr(pendingTotal)}</span>
@@ -112,9 +112,9 @@ export default async function Dashboard() {
             {snap.expiring.slice(0, 8).map((e) => {
               const urgent = e.risk.days_to_expiry <= 7;
               return (
-                <div key={e.risk.batch_id} className="paper w-[15rem] shrink-0 snap-start rounded-[20px] p-4">
+                <div key={e.risk.batch_id} className="paper w-[15rem] shrink-0 snap-start rounded-md p-4">
                   <div className="flex items-start justify-between gap-3">
-                    <div className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-[14px]", urgent ? "bg-critical-soft text-critical" : "bg-warning-soft text-warning-text")}>
+                    <div className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-md", urgent ? "bg-critical-soft text-critical" : "bg-warning-soft text-warning-text")}>
                       <div className="text-center leading-none">
                         <div className="tabular text-lg font-bold">{e.risk.expired ? "!" : e.risk.days_to_expiry}</div>
                         <div className="text-[9px] font-medium uppercase">{e.risk.expired ? t("expiredShort", L) : t("days", L)}</div>
@@ -126,7 +126,7 @@ export default async function Dashboard() {
                     </div>
                   </div>
                   <div className="mt-3 line-clamp-1 font-medium">{e.sku.name}</div>
-                  <div className={cn("mt-3 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold", ACTION_STYLE[e.action.kind])} title={e.action.detail}>
+                  <div className={cn("mt-3 inline-flex border-[1.5px] border-ink px-2 py-1 text-xs font-bold", ACTION_STYLE[e.action.kind])} title={e.action.detail}>
                     {L === "hi" ? e.action.label_hi : e.action.label}
                   </div>
                 </div>
@@ -152,7 +152,7 @@ export default async function Dashboard() {
               const out = r.status === "out";
               const cover = Math.min(1, (Number.isFinite(r.stats.days_cover) ? r.stats.days_cover : 0) / 7);
               return (
-                <div key={r.sku.id} className="well rounded-[14px] p-3">
+                <div key={r.sku.id} className="well rounded-md p-3">
                   <div className="truncate text-sm font-medium">{r.sku.name}</div>
                   <div className="mt-2 flex items-center gap-2">
                     <div className="h-1 flex-1 overflow-hidden rounded-full bg-surface-3">
@@ -176,17 +176,17 @@ export default async function Dashboard() {
           <>
             <div className="flex flex-wrap gap-1.5">
               {snap.plan.lines.slice(0, 6).map((l) => (
-                <span key={l.sku_id} className="well rounded-full px-3 py-1 text-[13px] text-ink">
+                <span key={l.sku_id} className="well rounded-md px-3 py-1 text-[13px] text-ink">
                   {l.name.split(" ").slice(0, 2).join(" ")} <span className="text-ink-3">×{l.qty}</span>
                 </span>
               ))}
-              {snap.plan.lines.length > 6 && <span className="rounded-full px-2 py-1 text-xs text-ink-3">{t("more", L, { n: snap.plan.lines.length - 6 })}</span>}
+              {snap.plan.lines.length > 6 && <span className="rounded-md px-2 py-1 text-xs text-ink-3">{t("more", L, { n: snap.plan.lines.length - 6 })}</span>}
             </div>
             <p className="mt-3 text-xs text-ink-3">
               {tn(suppliers, "planFromOne", "planFromMany", L, { n: snap.plan.lines.length, s: suppliers })}
               {snap.plan.held_back.length > 0 && t("skipping", L, { n: snap.plan.held_back.length })}
             </p>
-            <div className="mt-4 flex items-center gap-3 rounded-full bg-navy p-1.5 pl-5">
+            <div className="mt-4 flex items-center gap-3 rounded-md border-2 border-ink bg-navy p-1.5 pl-5 shadow-[4px_4px_0_0_var(--brand)]">
               <div className="tabular min-w-0 flex-1 truncate text-xl font-semibold tracking-tight text-white">
                 <CountUp value={snap.plan.total} prefix="₹" />
               </div>
@@ -200,7 +200,7 @@ export default async function Dashboard() {
       <Card delay={160} className="p-0">
         <details className="group">
           <summary className="flex cursor-pointer list-none items-center gap-3 p-4">
-            <span className="grid h-9 w-9 place-items-center rounded-[12px] bg-[#25d366]/12">
+            <span className="grid h-9 w-9 place-items-center rounded-md bg-[#25d366]/12">
               <MessageCircle className="h-4.5 w-4.5 text-[#128c4a]" />
             </span>
             <span className="flex-1 text-sm font-medium">{t("morningBrief", L)}</span>
@@ -217,12 +217,12 @@ export default async function Dashboard() {
 
 function ShelfTile({ icon: Icon, label, value, tone, href }: { icon: React.ComponentType<{ className?: string }>; label: string; value: number | string; tone: string; href: string }) {
   return (
-    <Link href={href} className="paper lift flex min-w-0 flex-col items-center rounded-[18px] px-1 pb-2.5 pt-3 text-center transition-transform active:scale-[0.96]">
-      <span className={cn("grid h-10 w-10 place-items-center rounded-[14px]", tone)}>
+    <Link href={href} className="paper lift flex min-w-0 flex-col items-center rounded-md px-1 pb-2.5 pt-3 text-center transition-transform">
+      <span className={cn("grid h-10 w-10 place-items-center rounded-md border-2 border-ink", tone)}>
         <Icon className="h-5 w-5" />
       </span>
-      <span className="tabular mt-1.5 max-w-full truncate text-lg font-semibold leading-tight tracking-tight">{typeof value === "number" ? <CountUp value={value} /> : value}</span>
-      <span className="text-xs text-ink-3">{label}</span>
+      <span className="tabular mt-1.5 max-w-full truncate font-display text-xl font-black leading-tight">{typeof value === "number" ? <CountUp value={value} /> : value}</span>
+      <span className="mono text-[9.5px] font-bold text-ink-2">{label}</span>
     </Link>
   );
 }
@@ -236,9 +236,9 @@ function MarketSpotlight({ market, L }: { market: MarketView; L: Lang }) {
   const sellable = market.suggestions.length;
   const shops = market.neighbours.length;
   return (
-    <section className="rise paper overflow-hidden rounded-[22px]" style={{ ["--d" as string]: "60ms" }}>
+    <section className="rise paper overflow-hidden rounded-md" style={{ ["--d" as string]: "60ms" }}>
       <Link href="/market" className="flex items-center gap-3 bg-good-soft/70 px-4 py-3.5 transition-colors hover:bg-good-soft">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[14px] bg-brand text-brand-ink shadow-[0_1px_0_rgba(255,255,255,0.18)_inset]">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border-2 border-ink bg-brand text-brand-ink">
           <Handshake className="h-5 w-5" />
         </span>
         <span className="min-w-0 flex-1">
@@ -305,8 +305,8 @@ function MarketSpotlight({ market, L }: { market: MarketView; L: Lang }) {
 
 function MarketOff({ L }: { L: Lang }) {
   return (
-    <Link href="/settings" className="rise paper lift flex items-center gap-3 rounded-[22px] p-4 transition-transform active:scale-[0.98]" style={{ ["--d" as string]: "60ms" }}>
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[14px] bg-good-soft text-good-text">
+    <Link href="/settings" className="rise paper lift flex items-center gap-3 rounded-md p-4 transition-transform" style={{ ["--d" as string]: "60ms" }}>
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-good-soft text-good-text">
         <Handshake className="h-5 w-5" />
       </span>
       <span className="min-w-0 flex-1">

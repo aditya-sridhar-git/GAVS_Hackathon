@@ -20,7 +20,7 @@ export function BottomNav({ labels, pending }: { labels: Record<"home" | "scan" 
   ];
   return (
     <nav className="fixed inset-x-0 bottom-0 z-20 px-3" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
-      <ul className="dock mx-auto grid max-w-md grid-cols-5 items-center rounded-[26px] p-1.5">
+      <ul className="dock mx-auto grid max-w-md grid-cols-5 items-center gap-1 rounded-md p-1.5">
         {items.map((it) => {
           const active = path.startsWith(it.href);
           if (it.primary) {
@@ -29,7 +29,7 @@ export function BottomNav({ labels, pending }: { labels: Record<"home" | "scan" 
                 <Link
                   href={it.href}
                   aria-current={active ? "page" : undefined}
-                  className="btn-glow flex h-[52px] w-[60px] flex-col items-center justify-center gap-0.5 rounded-[18px] text-[10.5px] font-semibold text-brand-ink transition-transform active:scale-[0.96]"
+                  className="btn-glow mono flex h-[52px] w-[60px] flex-col items-center justify-center gap-0.5 rounded-md text-[9.5px] font-bold text-brand-ink transition-transform"
                 >
                   <it.icon className="h-5 w-5" strokeWidth={2.2} />
                   {it.label}
@@ -43,15 +43,15 @@ export function BottomNav({ labels, pending }: { labels: Record<"home" | "scan" 
                 href={it.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "relative flex flex-col items-center gap-1 rounded-[18px] py-2 text-[11px] font-medium transition-[color,background-color,transform] active:scale-[0.96]",
-                  active ? "bg-surface-2 text-ink" : "text-ink-3 hover:text-ink-2",
+                  "mono relative flex flex-col items-center gap-1 rounded-md border-2 py-1.5 text-[9.5px] font-bold transition-[color,background-color,transform] active:translate-x-[2px] active:translate-y-[2px]",
+                  active ? "border-ink bg-ink text-white" : "border-transparent text-ink-2 hover:border-ink hover:text-ink",
                 )}
               >
-                <it.icon className={cn("h-5 w-5", active && "text-brand")} strokeWidth={active ? 2.3 : 1.9} />
+                <it.icon className={cn("h-5 w-5", active && "text-[var(--brand)]")} strokeWidth={2.2} />
                 <span className="max-w-full truncate px-1">{it.label}</span>
                 {!!it.badge && (
                   <span
-                    className="tabular absolute right-[calc(50%-20px)] top-1 grid h-4 min-w-4 place-items-center rounded-full bg-critical px-1 text-[10px] font-semibold text-white ring-2 ring-surface"
+                    className="tabular absolute right-[calc(50%-20px)] top-1 grid h-4 min-w-4 place-items-center border-2 border-ink bg-critical px-1 text-[10px] font-bold text-white"
                     aria-label={`${it.badge} waiting`}
                   >
                     {it.badge}

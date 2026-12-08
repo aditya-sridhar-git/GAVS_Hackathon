@@ -36,9 +36,9 @@ export function ShopPicker({ shops }: { shops: { id: string; name: string; owner
           key={s.id}
           onClick={() => pick(s.id)}
           disabled={!!busy}
-          className="group flex w-full items-center gap-3 rounded-[16px] bg-surface-2 p-3.5 text-left transition-[transform,background-color] hover:bg-surface-3 active:scale-[0.98] disabled:opacity-60"
+          className="group flex w-full items-center gap-3 rounded-md bg-surface-2 p-3.5 text-left transition-[transform,background-color] hover:bg-surface-3 disabled:opacity-60"
         >
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] bg-surface text-brand shadow-[var(--shadow-card)]">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-md bg-surface text-brand shadow-[var(--shadow-card)]">
             <Store className="h-5 w-5" />
           </span>
           <span className="min-w-0 flex-1">

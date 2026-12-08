@@ -5,13 +5,15 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col px-4 py-6">
       <Link href="/" className="flex items-center gap-2.5">
-        <span className="btn-glow grid h-9 w-9 place-items-center rounded-xl text-sm font-black text-brand-ink">DS</span>
-        <span className="font-semibold tracking-tight">Dukaan Saathi</span>
+        <span className="grid h-9 w-9 place-items-center rounded-md bg-ink font-display text-sm text-[var(--brand)]">DS</span>
+        <span className="font-display text-lg font-black uppercase tracking-tight">
+          Dukaan <span className="border-2 border-ink bg-brand px-1">Saathi</span>
+        </span>
       </Link>
       <div className="flex flex-1 flex-col justify-center py-10">
-        <h1 className="rise text-3xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="rise text-4xl">{title}</h1>
         {subtitle && (
-          <p className="rise mt-1 text-ink-3" style={{ ["--d" as string]: "40ms" }}>
+          <p className="rise mt-2 font-mono text-sm text-ink-2" style={{ ["--d" as string]: "40ms" }}>
             {subtitle}
           </p>
         )}

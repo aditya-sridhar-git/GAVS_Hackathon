@@ -219,15 +219,14 @@ export function ScanFlow({ aiEnabled, lang: L = "en" }: { aiEnabled: boolean; la
 
         <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => scan(e.target.files?.[0] ?? null)} />
         <button
-          className="rise group relative mx-auto grid aspect-square w-56 place-items-center rounded-full disabled:opacity-40"
+          className="rise group relative mx-auto grid aspect-square w-56 place-items-center rounded-md disabled:opacity-40"
           style={{ ["--d" as string]: "80ms" }}
           disabled={busy || !aiEnabled}
           onClick={() => fileRef.current?.click()}
           aria-label={t("takePhoto", L)}
         >
-          <span className={cn("absolute inset-0 rounded-full bg-gradient-to-br from-brand/25 to-brand-2/20 blur-2xl transition", busy ? "animate-pulse" : "group-hover:opacity-80")} />
-          <span className="absolute inset-3 rounded-full border border-brand/30" />
-          <span className="btn-glow relative grid h-32 w-32 place-items-center rounded-full text-brand-ink transition group-active:scale-95">
+          <span className={cn("absolute inset-0 rounded-md border-2 border-dashed border-ink bg-surface transition", busy ? "animate-pulse" : "group-hover:bg-brand-soft")} />
+          <span className="btn-glow relative grid h-32 w-32 place-items-center rounded-md text-brand-ink transition group-active:translate-x-1 group-active:translate-y-1 group-active:shadow-none">
             {busy ? <Loader2 className="h-10 w-10 animate-spin" /> : <Camera className="h-11 w-11" strokeWidth={1.8} />}
           </span>
         </button>
@@ -472,7 +471,7 @@ export function ScanFlow({ aiEnabled, lang: L = "en" }: { aiEnabled: boolean; la
         })}
       </ul>
 
-      <div className="sticky bottom-24 rounded-[24px] dock p-3">
+      <div className="sticky bottom-24 rounded-md dock p-3">
         <div className="mb-2 flex justify-between text-sm">
           <span className="text-ink-2">{included.length === 1 ? t("item", L) : t("items", L, { n: included.length })}</span>
           <span className="tabular font-semibold">

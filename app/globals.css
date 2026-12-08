@@ -1,58 +1,69 @@
 @import "tailwindcss";
 
 /*
- * Design system. Calm neutral paper, white cards outlined by a translucent
- * shadow (not a solid border), one green accent. Motion follows Emil
- * Kowalski's rules: custom ease-out curves, transform/opacity only, press
- * feedback on every control, nothing animates that people see all day.
+ * Design system: neo-brutalist. Cream graph-paper ground, white slabs with
+ * thick black borders and a hard offset shadow, one acid-yellow highlight.
+ * No soft blurs, no gradients. Pressing a control compresses it: it slides
+ * into its own shadow, so the press reads under the finger.
  */
 :root {
   color-scheme: light;
 
-  --bg: #f5f5f2;
+  --ink: #0d0d0d;
+  --bg: #f3f0e7;
+  --grid: rgba(13, 13, 13, 0.055);
   --surface: #ffffff;
-  --surface-2: #f1f1ed;
-  --surface-3: #e7e7e1;
-  --border: rgba(20, 23, 21, 0.08);
-  --border-strong: rgba(20, 23, 21, 0.15);
-  --text: #141715;
-  --text-2: #565c58;
-  --text-3: #8a8f8b;
+  --surface-2: #f3f0e7;
+  --surface-3: #e5e1d3;
+  --border: #0d0d0d;
+  --border-strong: #0d0d0d;
+  --text: #0d0d0d;
+  --text-2: #3b3a35;
+  --text-3: #66645b;
 
-  --brand: #128a52;
-  --brand-2: #0e7445;
-  --brand-ink: #ffffff;
-  --brand-soft: rgba(18, 138, 82, 0.1);
-  --navy: #141715;
-  --navy-2: #262a27;
-  --marigold: #e8732a;
+  /* Acid yellow is a fill colour; text that says "brand" uses a readable olive. */
+  --brand: #e6ff00;
+  --brand-2: #d2ea00;
+  --brand-ink: #0d0d0d;
+  --brand-soft: #f5ffb3;
+  --brand-text: #4f5c00;
+  --navy: #0d0d0d;
+  --navy-2: #232320;
+  --marigold: #ff6a1a;
 
-  --series-1: #2f6fd1;
-  --series-2: #e8732a;
-  --track: #e7e7e1;
-  --good: #128a52;
-  --good-text: #0e7445;
-  --good-soft: rgba(18, 138, 82, 0.1);
-  --warning: #dc9a12;
-  --warning-text: #8f5b00;
-  --warning-soft: rgba(220, 154, 18, 0.14);
-  --critical: #d9413f;
-  --critical-soft: rgba(217, 65, 63, 0.1);
+  --series-1: #2952ff;
+  --series-2: #ff6a1a;
+  --track: #e5e1d3;
+  --good: #14a055;
+  --good-text: #0b6b38;
+  --good-soft: #c9f5d9;
+  --warning: #ffb400;
+  --warning-text: #7a5200;
+  --warning-soft: #ffe9a8;
+  --critical: #e8321f;
+  --critical-soft: #ffd5cf;
 
-  /* Translucent ring + two soft drops: reads as an edge on any background. */
-  --shadow-card: 0 0 0 1px rgba(20, 23, 21, 0.06), 0 1px 2px rgba(20, 23, 21, 0.04), 0 4px 12px -4px rgba(20, 23, 21, 0.05);
-  --shadow-raised: 0 0 0 1px rgba(20, 23, 21, 0.06), 0 2px 4px rgba(20, 23, 21, 0.04), 0 12px 32px -8px rgba(20, 23, 21, 0.14);
+  --bw: 2px; /* border width */
+  --shadow-card: 4px 4px 0 0 var(--ink);
+  --shadow-raised: 6px 6px 0 0 var(--ink);
 
-  /* Easing (emil-design-eng): built-in curves are too weak. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* Every Tailwind `transition` utility gets the strong ease-out and a UI-speed duration. */
 @theme {
-  --default-transition-duration: 160ms;
+  --default-transition-duration: 120ms;
   --default-transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+
+  /* Square-ish corners everywhere: slabs, not pills. */
+  --radius-xs: 0px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
+  --radius-2xl: 6px;
+  --radius-3xl: 8px;
 }
 
 @theme inline {
@@ -84,8 +95,8 @@
   --color-navy-2: var(--navy-2);
   --color-marigold: var(--marigold);
   --font-sans: var(--font-body), var(--font-deva), system-ui, sans-serif;
-  --font-display: var(--font-body), var(--font-deva), system-ui, sans-serif;
-  --font-mono: ui-monospace, monospace;
+  --font-display: var(--font-display-face), var(--font-deva), system-ui, sans-serif;
+  --font-mono: var(--font-mono-face), ui-monospace, monospace;
 }
 
 html {
@@ -95,27 +106,49 @@ html {
 
 html,
 body {
-  background: var(--bg);
+  background-color: var(--bg);
   color: var(--text);
 }
 
+/* Graph paper: the canvas everything is pinned to. */
 body {
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 28px 28px;
   font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1.5;
   overflow-x: clip;
-  font-feature-settings: "cv11", "ss01";
 }
 
+::selection {
+  background: var(--brand);
+  color: var(--ink);
+}
+
+/* Unlayered, so these beat the weight utilities on headings. */
 h1,
-h2,
-h3,
 .font-display {
   font-family: var(--font-display);
+  font-weight: 900;
+  letter-spacing: -0.035em;
+  text-transform: uppercase;
+  line-height: 0.98;
+}
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 800;
   letter-spacing: -0.02em;
 }
 
-/* Controls are not content: no text selection or callout on long-press, no double-tap delay. */
+/* "Brand" text: olive on light, acid on the black slab. */
+.text-brand {
+  color: var(--brand-text);
+}
+.border-brand {
+  border-color: var(--ink);
+}
+
 button,
 a,
 summary,
@@ -138,61 +171,84 @@ textarea {
 }
 
 :focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
 }
 
 .tabular {
   font-variant-numeric: tabular-nums;
 }
 
+/* Mono label: the uppercase, wide-tracked meta voice. */
+.mono {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
 @layer components {
-  /* White card. Edge comes from the shadow ring, so it sits cleanly on any tint. */
+  /* The slab: white, thick black edge, hard offset shadow. */
   .paper {
     background-color: var(--surface);
+    border: var(--bw) solid var(--ink);
     box-shadow: var(--shadow-card);
   }
 
   /* Floating bars (bottom nav, chat composer, scan footer). */
   .dock {
-    background-color: rgba(255, 255, 255, 0.86);
+    background-color: var(--surface);
+    border: var(--bw) solid var(--ink);
     box-shadow: var(--shadow-raised);
-    -webkit-backdrop-filter: saturate(180%) blur(20px);
-    backdrop-filter: saturate(180%) blur(20px);
   }
 
-  /* The day's headline card: dark ink, one quiet highlight on top. */
+  /* The day's headline: a black slab with an acid shadow. */
   .khata {
     position: relative;
-    color: #f4f5f4;
-    background-color: var(--navy);
-    background-image: radial-gradient(28rem 14rem at 100% 0%, rgba(18, 138, 82, 0.22), transparent 70%);
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset, 0 0 0 1px rgba(20, 23, 21, 0.9), 0 16px 32px -16px rgba(20, 23, 21, 0.45);
-    --text: #f4f5f4;
-    --text-2: #b4bab6;
-    --text-3: #868d89;
-    --border: rgba(255, 255, 255, 0.1);
-    --border-strong: rgba(255, 255, 255, 0.18);
-    --surface-2: rgba(255, 255, 255, 0.06);
-    --surface-3: rgba(255, 255, 255, 0.1);
-    --critical: #ff7a78;
-    --warning-text: #f5c25a;
+    color: #f7f5ee;
+    background-color: var(--ink);
+    border: var(--bw) solid var(--ink);
+    box-shadow: 6px 6px 0 0 var(--brand), 6px 6px 0 var(--bw) var(--ink);
+    --text: #f7f5ee;
+    --text-2: #c9c6bb;
+    --text-3: #9a978c;
+    --border: rgba(255, 255, 255, 0.22);
+    --border-strong: rgba(255, 255, 255, 0.4);
+    --surface-2: rgba(255, 255, 255, 0.08);
+    --surface-3: rgba(255, 255, 255, 0.14);
+    --brand-text: var(--brand);
+    --critical: #ff6b5c;
+    --warning-text: #ffcc4d;
   }
 
-  /* Recessed tile inside a card. */
+  /* Recessed tile inside a slab: cream with a thin rule. */
   .well {
     background-color: var(--surface-2);
+    border: 1.5px solid var(--ink);
   }
 
-  /* Solid accent buttons. Flat colour, a 1px top highlight for material. */
+  /* Acid button. */
   .btn-glow {
     background-color: var(--brand);
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 0 0 1px var(--brand-2), 0 1px 2px rgba(20, 23, 21, 0.12);
+    color: var(--brand-ink);
+    border: var(--bw) solid var(--ink);
+    box-shadow: var(--shadow-card);
   }
+  /* Inverse button: black slab, white type. */
   .btn-marigold {
-    background-color: var(--marigold);
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.2) inset, 0 0 0 1px #d0631e, 0 1px 2px rgba(20, 23, 21, 0.12);
+    background-color: var(--ink);
+    color: #fff;
+    border: var(--bw) solid var(--ink);
+    box-shadow: 4px 4px 0 0 var(--brand), 4px 4px 0 var(--bw) var(--ink);
   }
+}
+
+/* Press = compress: a pressable slab slides into its own shadow. */
+:is(a, button, label, summary).paper:active,
+:is(a, button, label, summary).dock:active,
+.btn-glow:active,
+.btn-marigold:active {
+  transform: translate(4px, 4px) !important;
+  box-shadow: 0 0 0 0 var(--ink) !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -200,18 +256,26 @@ textarea {
     background-color: var(--brand-2);
   }
   .btn-marigold:hover {
-    background-color: #d9671f;
+    background-color: var(--navy-2);
   }
   .lift {
-    transition: box-shadow 200ms var(--ease-out);
+    transition:
+      transform 140ms var(--ease-out),
+      box-shadow 140ms var(--ease-out);
   }
   .lift:hover {
+    transform: translate(-2px, -2px);
     box-shadow: var(--shadow-raised);
   }
 }
 
 .text-gradient {
-  color: var(--brand);
+  display: inline-block;
+  color: var(--ink);
+  background: var(--brand);
+  border: var(--bw) solid var(--ink);
+  padding: 0 0.12em;
+  line-height: 1.05;
 }
 
 .glow-critical,
@@ -226,10 +290,16 @@ textarea {
   scrollbar-width: none;
 }
 
-/*
- * Entrance: short rise + fade. Pages are opened many times a day, so it stays
- * small (6px, 280ms) and only stagger delays set via --d differ.
- */
+/* Scrolling ticker strip. */
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.marquee {
+  animation: marquee 28s linear infinite;
+}
+
 @keyframes rise {
   from {
     opacity: 0;
@@ -237,7 +307,7 @@ textarea {
   }
 }
 .rise {
-  animation: rise 280ms var(--ease-out) backwards;
+  animation: rise 260ms var(--ease-out) backwards;
   animation-delay: var(--d, 0ms);
 }
 
@@ -255,17 +325,16 @@ textarea {
 @keyframes pulse-dot {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(255, 122, 120, 0.45);
+    box-shadow: 0 0 0 0 rgba(255, 107, 92, 0.5);
   }
   50% {
-    box-shadow: 0 0 0 5px rgba(255, 122, 120, 0);
+    box-shadow: 0 0 0 5px rgba(255, 107, 92, 0);
   }
 }
 .pulse-dot {
   animation: pulse-dot 2.4s ease-in-out infinite;
 }
 
-/* Marketing-only drift for the landing hero chips. */
 @keyframes floaty {
   0%,
   100% {
@@ -280,13 +349,11 @@ textarea {
   animation-delay: var(--fd, 0s);
 }
 
-/* Tilt was retired; keep the classes harmless for any leftover markup. */
 .depth,
 .depth-sm {
   transform: none;
 }
 
-/* Reduced motion: drop movement, keep opacity so state changes still read. */
 @keyframes fade {
   from {
     opacity: 0;
@@ -298,7 +365,8 @@ textarea {
   }
   .bar-grow,
   .pulse-dot,
-  .floaty {
+  .floaty,
+  .marquee {
     animation: none !important;
   }
 }

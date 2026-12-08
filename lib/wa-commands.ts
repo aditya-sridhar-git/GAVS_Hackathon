@@ -3,10 +3,11 @@ import { isNeighbour } from "./cluster";
 import type { Store } from "./db/store";
 import { directionsBetween } from "./directions";
 import { GuardrailError } from "./guardrails";
+import { findIncomingByCode, incomingList, jointFor, pledgeJoint, pledgedReply, proposalAlert, quantityPicker } from "./joint";
 import { decideDeal, loadMarket, publishListing, requestDeal, updateMyListing, type MarketView } from "./marketplace";
 import { buildSnapshot } from "./snapshot";
 import { VEHICLES, bookTransport, cancelTransport, transportEstimate, transportFor, tripStatus, type TransportView } from "./transport";
-import type { MarketDeal, Shop, TransportBooking, VehicleType } from "./types";
+import type { JointProposal, MarketDeal, Shop, TransportBooking, VehicleType } from "./types";
 import { inr, round } from "./util";
 import { itemCode, shortCode, type WaButton, type WaReply, type WaRow } from "./wa-reply";
 
@@ -34,12 +35,16 @@ export type Verb =
   | "VAN"
   | "BOOK"
   | "TRACK"
-  | "CANCELVAN";
+  | "CANCELVAN"
+  | "TOGETHER"
+  | "JOIN";
 
 export interface Command {
   verb: Verb;
   code?: string;
-  /** BUY/VAN qty, SELL qty. */
+  /** JOIN: item number in the joint order (1-based). */
+  item?: number;
+  /** BUY/VAN qty, SELL qty, JOIN qty (0 = remove). */
   qty?: number;
   /** SELL price, BOOK expected fare. */
   price?: number;
@@ -55,6 +60,7 @@ export interface CommandContext {
   notify?: {
     deal(deal: MarketDeal, event: "requested" | "accepted" | "declined"): Promise<void>;
     transport(deal: MarketDeal, booking: TransportBooking, event: "booked" | "cancelled"): Promise<void>;
+    pledge?(p: JointProposal, fromName: string, skuId: string, qty: number): Promise<void>;
   };
 }
 
@@ -76,7 +82,7 @@ const shortVehicle = (t: VehicleType) => (VEHICLES.find((v) => v.type === t)?.la
 
 const CODE = /^[0-9A-Z]{4}$/;
 const GREETING = /^(hi|hii|hello|hey|namaste|namaskar|menu|help|start)$/i;
-const NO_ARG: Record<string, Verb> = { MENU: "MENU", HELP: "MENU", DEALS: "DEALS", MARKET: "DEALS", MYDEALS: "MYDEALS", SELLMENU: "SELLMENU" };
+const NO_ARG: Record<string, Verb> = { MENU: "MENU", HELP: "MENU", DEALS: "DEALS", MARKET: "DEALS", MYDEALS: "MYDEALS", SELLMENU: "SELLMENU", TOGETHER: "TOGETHER", JOINT: "TOGETHER" };
 const WITH_CODE: Record<string, Verb> = {
   PICK: "PICK",
   BUY: "BUY",
@@ -93,6 +99,7 @@ const WITH_CODE: Record<string, Verb> = {
   BOOK: "BOOK",
   TRACK: "TRACK",
   CANCELVAN: "CANCELVAN",
+  JOIN: "JOIN",
 };
 
 const num = (s: string | undefined) => {
@@ -118,6 +125,13 @@ export function parseCommand(text: string): Command | null {
   const rest = words.slice(2);
   const cmd: Command = { verb, code };
   if (verb === "BUY" || verb === "VAN") cmd.qty = num(rest[0]);
+  if (verb === "JOIN") {
+    const int = (x: string | undefined) => (x !== undefined && /^\d{1,5}$/.test(x) ? Number(x) : undefined);
+    cmd.item = int(rest[0]);
+    if (cmd.item === undefined && rest[0] !== undefined) return null;
+    cmd.qty = int(rest[1]); // 0 allowed: removes this shop's quantity
+    if (rest[1] !== undefined && cmd.qty === undefined) return null;
+  }
   if (verb === "SELL") {
     cmd.qty = num(rest[0]);
     cmd.price = num(rest[1]);
@@ -149,8 +163,8 @@ export function menuReply(shop: Shop): WaReply {
   return {
     text: say(
       l,
-      "What would you like to do?\nYou can also just ask me anything about your stock.",
-      "Kya karna hai?\nStock ke baare mein kuch bhi poochh sakte hain.",
+      "What would you like to do?\nYou can also just ask me anything about your stock. Type TOGETHER for neighbours' joint orders.",
+      "Kya karna hai?\nStock ke baare mein kuch bhi poochh sakte hain. Padosiyon ke saath order ke liye TOGETHER likhein.",
     ),
     buttons: menuButtons(l),
   };
@@ -299,7 +313,8 @@ function findByCode<T extends { id: string }>(items: T[], code: string): T | "am
 
 export async function runCommand(store: Store, shop: Shop, cmd: Command, ctx: CommandContext): Promise<WaReply> {
   const l = { hi: shop.language === "hi" };
-  if (WRITE_VERBS.has(cmd.verb) && !ctx.verifiedOwner) return notLinked(l);
+  // JOIN only writes once a quantity is given; tapping an item just shows choices.
+  if ((WRITE_VERBS.has(cmd.verb) || (cmd.verb === "JOIN" && cmd.qty !== undefined)) && !ctx.verifiedOwner) return notLinked(l);
   try {
     return await run(store, shop, cmd, ctx, l);
   } catch (e) {
@@ -334,6 +349,33 @@ async function run(store: Store, shop: Shop, cmd: Command, ctx: CommandContext, 
   switch (cmd.verb) {
     case "MENU":
       return menuReply(shop);
+
+    case "TOGETHER": {
+      const off = marketOff();
+      if (off) return off;
+      return incomingList((await jointFor(store, shop, now)).incoming, shop);
+    }
+
+    case "JOIN": {
+      const off = marketOff();
+      if (off) return off;
+      const p = await findIncomingByCode(store, shop, code, now);
+      if (p === "ambiguous") throw new GuardrailError(say(l, `More than one joint order matches ${code}. Type TOGETHER to see them.`, `${code} se ek se zyada order milte hain. TOGETHER likhein.`), "invalid_item");
+      if (!p) return { text: say(l, `No open joint order ${code} for your shop. It may have closed. Type TOGETHER to see open ones.`, `${code} naam ka khula order nahi mila. Shayad band ho gaya. TOGETHER likhein.`) };
+      const snap = cmd.item ? await buildSnapshot(store, shop.id, now) : null;
+      const usual = (skuId: string) => {
+        const plan = snap?.plan.lines.find((x) => x.sku_id === skuId)?.qty ?? 0;
+        const drafts = (snap?.pending ?? []).flatMap((o) => o.items).filter((i) => i.sku_id === skuId).reduce((s, i) => s + i.qty, 0);
+        return Math.max(plan, drafts);
+      };
+      if (!cmd.item) return proposalAlert(p, shop);
+      const it = p.items[cmd.item - 1];
+      if (!it) return { text: say(l, `Joint order ${code} has items 1 to ${p.items.length}.`, `Order ${code} mein item 1 se ${p.items.length} hain.`), buttons: [b(`JOIN ${code}`, say(l, "See items", "Items dekhein"))] };
+      if (cmd.qty === undefined) return quantityPicker(p, cmd.item, shop, usual(it.sku_id));
+      const done = await pledgeJoint(store, shop, p.id, it.sku_id, cmd.qty, now);
+      await ctx.notify?.pledge?.(done, shop.name, it.sku_id, cmd.qty);
+      return pledgedReply(done, cmd.item, shop, cmd.qty);
+    }
 
     case "DEALS": {
       const off = marketOff();

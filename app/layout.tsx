@@ -1,9 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Noto_Sans_Devanagari } from "next/font/google";
+import { Archivo, JetBrains_Mono, Noto_Sans_Devanagari, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 
-// Inter for Latin; Noto Sans Devanagari picks up Hindi glyphs through the font stack.
-const body = Inter({ variable: "--font-body", subsets: ["latin"] });
+// Neo-brutalist type: Archivo (black) for display, Space Grotesk for text,
+// JetBrains Mono for labels. Noto Sans Devanagari picks up Hindi glyphs.
+const display = Archivo({ variable: "--font-display-face", subsets: ["latin"], weight: ["700", "800", "900"] });
+const body = Space_Grotesk({ variable: "--font-body", subsets: ["latin"] });
+const mono = JetBrains_Mono({ variable: "--font-mono-face", subsets: ["latin"], weight: ["400", "500", "700"] });
 const deva = Noto_Sans_Devanagari({ variable: "--font-deva", subsets: ["devanagari"], weight: ["400", "500", "600", "700"] });
 
 export const metadata: Metadata = {
@@ -18,14 +21,14 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#f5f5f2",
+  themeColor: "#f3f0e7",
   colorScheme: "light",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className={`${body.variable} ${deva.variable} antialiased`}>{children}</body>
+      <body className={`${display.variable} ${body.variable} ${mono.variable} ${deva.variable} antialiased`}>{children}</body>
     </html>
   );
 }

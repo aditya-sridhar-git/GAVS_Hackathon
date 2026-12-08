@@ -166,8 +166,7 @@ export function Chat({ suggestions, aiEnabled, shopId }: { suggestions: string[]
         {msgs.length === 0 && (
           <div className="rise flex flex-col items-center pt-10 text-center">
             <div className="relative">
-              <span className="absolute inset-0 rounded-full bg-brand/30 blur-2xl" />
-              <span className="btn-glow relative grid h-16 w-16 place-items-center rounded-3xl text-brand-ink">
+                            <span className="btn-glow relative grid h-16 w-16 place-items-center rounded-md text-brand-ink">
                 <Sparkles className="h-7 w-7" />
               </span>
             </div>
@@ -193,7 +192,7 @@ export function Chat({ suggestions, aiEnabled, shopId }: { suggestions: string[]
             <div
               className={cn(
                 "rise max-w-[88%] px-4 py-3 text-[15px] leading-relaxed",
-                m.role === "user" ? "rounded-3xl rounded-br-md bg-gradient-to-br from-brand to-brand-2 font-medium text-brand-ink" : "rounded-3xl rounded-bl-md paper",
+                m.role === "user" ? "rounded-md border-2 border-ink bg-brand font-medium text-brand-ink shadow-[3px_3px_0_0_var(--ink)]" : "rounded-md paper",
               )}
             >
               {m.role === "assistant" ? <RichText text={m.text} /> : <div className="whitespace-pre-wrap">{m.text}</div>}
@@ -212,7 +211,7 @@ export function Chat({ suggestions, aiEnabled, shopId }: { suggestions: string[]
                 </details>
               )}
               {m.orderIds && m.orderIds.length > 0 && (
-                <Link href="/orders" className="mt-3 inline-block rounded-full bg-brand-soft px-3 py-1.5 text-sm font-semibold text-brand">
+                <Link href="/orders" className="mt-3 inline-block rounded-md bg-brand-soft px-3 py-1.5 text-sm font-semibold text-brand">
                   Review draft order →
                 </Link>
               )}
@@ -220,7 +219,7 @@ export function Chat({ suggestions, aiEnabled, shopId }: { suggestions: string[]
           </div>
         ))}
         {busy && (
-          <div className="flex w-fit items-center gap-1.5 rounded-3xl rounded-bl-md paper px-4 py-3.5" aria-label="thinking…">
+          <div className="flex w-fit items-center gap-1.5 rounded-md paper px-4 py-3.5" aria-label="thinking…">
             {[0, 150, 300].map((d) => (
               <span key={d} className="h-2 w-2 animate-bounce rounded-full bg-ink-3" style={{ animationDelay: `${d}ms` }} />
             ))}
@@ -234,7 +233,7 @@ export function Chat({ suggestions, aiEnabled, shopId }: { suggestions: string[]
           e.preventDefault();
           send(input);
         }}
-        className="sticky bottom-24 mt-4 flex items-center gap-2 rounded-[24px] dock p-2"
+        className="sticky bottom-24 mt-4 flex items-center gap-2 rounded-md dock p-2"
       >
         <button
           type="button"

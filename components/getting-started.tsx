@@ -32,7 +32,7 @@ export function GettingStarted({ shop }: { shop: Shop }) {
             </span>
           </div>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-3">
-            <div className="bar-grow h-full rounded-full bg-gradient-to-r from-brand to-brand-2" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
+            <div className="bar-grow h-full bg-brand" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
           </div>
           <ul className="mt-4 space-y-2">
             {steps.map((s) => {

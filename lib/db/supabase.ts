@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { ListingFilter, SeedData, Store } from "./store";
-import type { AgentRun, AppUser, DealStatus, Distributor, Listing, MarketDeal, Order, OrderStatus, Shop, Sku, TransportBooking } from "../types";
+import type { AgentRun, AppUser, DealStatus, Distributor, JointProposal, Listing, MarketDeal, Order, OrderStatus, Shop, Sku, TransportBooking } from "../types";
 
 // Server-only. Uses the service-role key; every table has RLS enabled with no
 // public policies, so the anon key can read nothing. Never import from a client component.
@@ -237,6 +237,31 @@ export class SupabaseStore implements Store {
     return (data ?? []) as AgentRun[];
   }
 
+  private jointError(message: string): Error {
+    return /joint_proposals/.test(message) ? new Error("Joint orders need the database update in supabase/migrations/0008_joint_orders.sql") : new Error(message);
+  }
+  async listJointProposals() {
+    const since = new Date(Date.now() - 14 * 86_400_000).toISOString();
+    const { data, error } = await this.db.from("joint_proposals").select("*").gte("created_at", since).order("created_at", { ascending: false }).limit(200);
+    if (error) throw this.jointError(`joint_proposals: ${error.message}`);
+    return (data ?? []) as JointProposal[];
+  }
+  async getJointProposal(id: string) {
+    const { data, error } = await this.db.from("joint_proposals").select("*").eq("id", id).maybeSingle();
+    if (error) throw this.jointError(`joint_proposals: ${error.message}`);
+    return (data as JointProposal) ?? null;
+  }
+  async addJointProposal(p: JointProposal) {
+    const { error } = await this.db.from("joint_proposals").insert(p);
+    if (error) throw this.jointError(`joint_proposals: ${error.message}`);
+  }
+  async updateJointProposal(id: string, patch: Partial<JointProposal>, expectVersion: number) {
+    const { id: _i, version: _v, ...rest } = patch;
+    const { data, error } = await this.db.from("joint_proposals").update({ ...rest, version: expectVersion + 1 }).eq("id", id).eq("version", expectVersion).select("id");
+    if (error) throw this.jointError(`joint_proposals: ${error.message}`);
+    return (data ?? []).length > 0;
+  }
+
   async uploadImage(path: string, data: Uint8Array, contentType: string) {
     const { error } = await this.db.storage.from("bills").upload(path, data, { contentType, upsert: false });
     if (error) throw new Error(`upload: ${error.message}`);
@@ -275,6 +300,8 @@ export class SupabaseStore implements Store {
       for (const t of ["agent_runs", "orders", "credit_ledger", "stock_events", "batches", "bills", "sku_aliases", "custom_skus", "distributors", "app_users"]) {
         await del(t, "shop_id", ids);
       }
+      // Joint orders the demo shops started. Best effort: the table only exists after migration 0008.
+      await del("joint_proposals", "shop_id", ids).catch((e) => console.warn(String(e)));
       // Old demo shops the new seed doesn't have.
       await del("shops", "id", ids.filter((id) => !seedIds.has(id)));
     }

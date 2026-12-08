@@ -10,7 +10,7 @@ export function Card({ className, children, delay = 0 }: { className?: string; c
   // Entrance stagger is capped so content further down never waits long.
   const delayStyle = { ["--d" as string]: `${Math.min(delay, 160)}ms` };
   return (
-    <section className={cn("rise paper rounded-[22px] p-4", className)} style={delayStyle}>
+    <section className={cn("rise paper rounded-md p-4", className)} style={delayStyle}>
       {children}
     </section>
   );
@@ -19,8 +19,8 @@ export function Card({ className, children, delay = 0 }: { className?: string; c
 export function SectionTitle({ children, right, icon: Icon }: { children: React.ReactNode; right?: React.ReactNode; icon?: React.ComponentType<{ className?: string }> }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-2">
-      <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-ink">
-        {Icon && <Icon className="h-4 w-4 text-ink-3" />}
+      <h2 className="mono flex items-center gap-2 text-[12px] font-bold text-ink">
+        {Icon ? <Icon className="h-4 w-4" /> : <span className="h-2.5 w-2.5 shrink-0 bg-brand ring-2 ring-ink" aria-hidden />}
         {children}
       </h2>
       {right}
@@ -31,11 +31,11 @@ export function SectionTitle({ children, right, icon: Icon }: { children: React.
 type Tone = "critical" | "warning" | "good" | "neutral" | "brand";
 
 const toneClass: Record<Tone, string> = {
-  critical: "bg-critical-soft text-critical",
+  critical: "bg-critical-soft text-[#8f1608]",
   warning: "bg-warning-soft text-warning-text",
   good: "bg-good-soft text-good-text",
-  neutral: "bg-surface-3 text-ink-2",
-  brand: "bg-brand-soft text-brand",
+  neutral: "bg-surface text-ink-2",
+  brand: "bg-brand text-ink",
 };
 
 const toneIcon: Record<Tone, React.ComponentType<{ className?: string }> | null> = {
@@ -50,7 +50,7 @@ const toneIcon: Record<Tone, React.ComponentType<{ className?: string }> | null>
 export function Badge({ tone = "neutral", children, icon = true }: { tone?: Tone; children: React.ReactNode; icon?: boolean }) {
   const Icon = icon ? toneIcon[tone] : null;
   return (
-    <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", toneClass[tone])}>
+    <span className={cn("mono inline-flex items-center gap-1 border-[1.5px] border-ink px-1.5 py-0.5 text-[10.5px] font-bold whitespace-nowrap", toneClass[tone])}>
       {Icon && <Icon className="h-3.5 w-3.5" />}
       {children}
     </span>
@@ -60,33 +60,33 @@ export function Badge({ tone = "neutral", children, icon = true }: { tone?: Tone
 export function Stat({ label, value, sub, tone, prefix }: { label: string; value: number | string; sub?: string; tone?: Tone; prefix?: string }) {
   const Icon = tone ? toneIcon[tone] : null;
   return (
-    <div className="paper rounded-[18px] p-3">
-      <div className="flex items-center gap-1 text-xs text-ink-3">
+    <div className="paper rounded-md p-3">
+      <div className="mono flex items-center gap-1 text-[10.5px] text-ink-3">
         {Icon && <Icon className={cn("h-3.5 w-3.5 shrink-0", tone === "critical" && "text-critical", tone === "warning" && "text-warning-text", tone === "good" && "text-good-text")} />}
         <span className="truncate">{label}</span>
       </div>
-      <div className="tabular mt-1 text-xl font-semibold tracking-tight text-ink">{typeof value === "number" ? <CountUp value={value} prefix={prefix} /> : value}</div>
+      <div className="tabular mt-1 font-display text-2xl text-ink normal-case">{typeof value === "number" ? <CountUp value={value} prefix={prefix} /> : value}</div>
       {sub && <div className="mt-0.5 truncate text-xs text-ink-3">{sub}</div>}
     </div>
   );
 }
 
 /*
- * Buttons: every pressable scales to 0.97 on :active (160ms ease-out, from the
- * theme default), so the press registers under the finger, not on release.
+ * Buttons: every pressable compresses into its hard shadow on :active (see
+ * globals.css), so the press registers under the finger, not on release.
  */
-const press = "transition-[transform,background-color,color,box-shadow,opacity] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40";
+const press = "transition-[transform,background-color,color,box-shadow,opacity] disabled:pointer-events-none disabled:opacity-40";
 
 export const btn = {
-  primary: `btn-glow inline-flex items-center justify-center gap-2 rounded-[14px] px-4 py-3 text-[15px] font-semibold text-brand-ink disabled:shadow-none ${press}`,
-  secondary: `paper inline-flex items-center justify-center gap-2 rounded-[14px] px-4 py-3 text-sm font-semibold text-ink hover:bg-surface-2 ${press}`,
-  cta: `btn-marigold inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold text-white ${press}`,
-  ghost: `inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm font-medium text-ink-2 hover:bg-surface-2 hover:text-ink ${press}`,
-  danger: `paper inline-flex items-center justify-center gap-2 rounded-[14px] px-4 py-3 text-sm font-semibold text-critical hover:bg-critical-soft ${press}`,
+  primary: `btn-glow inline-flex items-center justify-center gap-2 rounded-md px-4 py-3 text-[15px] font-bold text-brand-ink disabled:shadow-none ${press}`,
+  secondary: `paper inline-flex items-center justify-center gap-2 rounded-md px-4 py-3 text-sm font-bold text-ink hover:bg-brand-soft ${press}`,
+  cta: `btn-marigold inline-flex items-center justify-center gap-2 rounded-md px-5 py-3 text-sm font-bold text-white ${press}`,
+  ghost: `inline-flex items-center justify-center gap-1.5 rounded-md border-2 border-transparent px-2.5 py-1.5 text-sm font-semibold text-ink-2 hover:border-ink hover:bg-brand hover:text-ink active:translate-x-[2px] active:translate-y-[2px] ${press}`,
+  danger: `paper inline-flex items-center justify-center gap-2 rounded-md px-4 py-3 text-sm font-bold text-critical hover:bg-critical-soft ${press}`,
 };
 
 export const input =
-  "w-full rounded-[14px] bg-surface px-3.5 py-3 text-ink shadow-[0_0_0_1px_var(--border-strong)] outline-none transition-[box-shadow] placeholder:text-ink-3 focus:shadow-[0_0_0_1px_var(--brand),0_0_0_4px_var(--brand-soft)]";
+  "w-full rounded-md border-2 border-ink bg-surface px-3.5 py-3 text-ink outline-none transition-[box-shadow,background-color] placeholder:text-ink-3 focus:bg-brand-soft focus:shadow-[4px_4px_0_0_var(--ink)]";
 
 /**
  * Weekly budget: approved spend + khata reserve as filled segments, the rest
@@ -107,31 +107,31 @@ export function BudgetMeter({ budget, pending = 0, lang = "en" }: { budget: Budg
     <div>
       <div className="flex items-end justify-between">
         <div>
-          <div className="text-xs text-ink-3">{t("leftThisWeek", lang)}</div>
-          <div className="tabular text-3xl font-semibold tracking-[-0.03em]">
+          <div className="mono text-[10.5px] text-ink-3">{t("leftThisWeek", lang)}</div>
+          <div className="tabular font-display text-4xl">
             <CountUp value={left} prefix="₹" />
           </div>
         </div>
         <div className="tabular pb-1 text-xs text-ink-3">{t("ofBudget", lang, { x: inr(budget.weekly_budget) })}</div>
       </div>
       <div
-        className="mt-3 flex h-2.5 w-full gap-[2px] overflow-hidden rounded-full bg-track"
+        className="mt-3 flex h-4 w-full gap-[2px] overflow-hidden border-2 border-ink bg-track"
         role="img"
         aria-label={`${t("approved", lang)} ${inr(spent)}, ${t("drafts", lang)} ${inr(drafts)}, ${t("khataReserve", lang)} ${inr(reserve)}, ${t("left", lang)} ${inr(left)}`}
       >
-        {spent > 0 && <div className="bar-grow h-full rounded-l-full bg-series-1" style={{ width: pct(spent) }} title={`${t("approved", lang)}: ${inr(spent)}`} />}
+        {spent > 0 && <div className="bar-grow h-full bg-series-1" style={{ width: pct(spent) }} title={`${t("approved", lang)}: ${inr(spent)}`} />}
         {drafts > 0 && (
-          <div className={cn("bar-grow h-full bg-warning", spent <= 0 && "rounded-l-full")} style={{ width: pct(drafts), ["--d" as string]: "200ms" }} title={`${t("drafts", lang)}: ${inr(drafts)}`} />
+          <div className="bar-grow h-full bg-warning" style={{ width: pct(drafts), ["--d" as string]: "200ms" }} title={`${t("drafts", lang)}: ${inr(drafts)}`} />
         )}
         {reserve > 0 && (
-          <div className={cn("bar-grow h-full bg-series-2", spent <= 0 && drafts <= 0 && "rounded-l-full")} style={{ width: pct(reserve), ["--d" as string]: "350ms" }} title={`${t("khataReserve", lang)}: ${inr(reserve)}`} />
+          <div className="bar-grow h-full bg-series-2" style={{ width: pct(reserve), ["--d" as string]: "350ms" }} title={`${t("khataReserve", lang)}: ${inr(reserve)}`} />
         )}
       </div>
       <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2">
         <Legend color="bg-series-1" label={t("approved", lang)} value={spent} />
         {drafts > 0 && <Legend color="bg-warning" label={t("drafts", lang)} value={drafts} />}
         <Legend color="bg-series-2" label={t("khataReserve", lang)} value={reserve} />
-        <Legend color="bg-track ring-1 ring-line-strong" label={t("left", lang)} value={left} />
+        <Legend color="bg-track" label={t("left", lang)} value={left} />
       </div>
     </div>
   );
@@ -140,12 +140,12 @@ export function BudgetMeter({ budget, pending = 0, lang = "en" }: { budget: Budg
 function Legend({ color, label, value }: { color: string; label: string; value: number }) {
   return (
     <span className="inline-flex items-center gap-1.5">
-      <span className={cn("h-2 w-2 rounded-full", color)} />
+      <span className={cn("h-2.5 w-2.5 ring-[1.5px] ring-ink", color)} />
       {label} <span className="tabular text-ink">{inr(value)}</span>
     </span>
   );
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="well rounded-[16px] px-3 py-5 text-center text-sm text-ink-2">{children}</p>;
+  return <p className="well rounded-md px-3 py-5 text-center text-sm text-ink-2">{children}</p>;
 }

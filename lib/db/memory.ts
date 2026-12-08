@@ -1,8 +1,8 @@
 import type { SeedData, Store } from "./store";
-import type { AgentRun, AppUser, DealStatus, Distributor, Listing, MarketDeal, Order, OrderStatus, Shop, TransportBooking } from "../types";
+import type { AgentRun, AppUser, DealStatus, Distributor, JointProposal, Listing, MarketDeal, Order, OrderStatus, Shop, TransportBooking } from "../types";
 import type { ListingFilter } from "./store";
 
-type Data = SeedData & { runs: AgentRun[]; users: AppUser[] };
+type Data = SeedData & { runs: AgentRun[]; users: AppUser[]; joint?: JointProposal[] };
 
 const empty = (): Data => ({
   shops: [],
@@ -185,6 +185,23 @@ export class MemoryStore implements Store {
     return true;
   }
 
+  async listJointProposals() {
+    return (this.d.joint ?? []).slice().sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 200).map((x) => structuredClone(x));
+  }
+  async getJointProposal(id: string) {
+    const x = (this.d.joint ?? []).find((p) => p.id === id);
+    return x ? structuredClone(x) : null;
+  }
+  async addJointProposal(p: JointProposal) {
+    (this.d.joint ??= []).push(structuredClone(p));
+  }
+  async updateJointProposal(id: string, patch: Partial<JointProposal>, expectVersion: number) {
+    const x = (this.d.joint ?? []).find((p) => p.id === id);
+    if (!x || x.version !== expectVersion) return false;
+    Object.assign(x, structuredClone(patch), { id, version: expectVersion + 1 });
+    return true;
+  }
+
   async addAgentRun(r: AgentRun) {
     this.d.runs.push(r);
     if (this.d.runs.length > 500) this.d.runs.splice(0, this.d.runs.length - 500);
@@ -217,6 +234,7 @@ export class MemoryStore implements Store {
       listings: [...this.d.listings.filter((l) => !demo.has(l.seller_shop_id) || keptListings.has(l.id)), ...fresh.listings],
       deals: [...realDeals, ...fresh.deals],
       runs: this.d.runs.filter((r) => !demo.has(r.shop_id)),
+      joint: (this.d.joint ?? []).filter((p) => !demo.has(p.shop_id)),
       users: this.d.users.filter((u) => !demo.has(u.shop_id)),
     };
   }

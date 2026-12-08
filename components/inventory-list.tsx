@@ -78,7 +78,7 @@ export function InventoryList({ rows, initialStatus, lang: L = "en" }: { rows: I
         <h1 className="text-2xl font-semibold tracking-tight">{t("stockTitle", L)}</h1>
         <span className="tabular text-sm text-ink-3">{rows.length === 1 ? t("item", L) : t("items", L, { n: rows.length })}</span>
       </div>
-      <label className="rise flex items-center gap-2.5 rounded-2xl paper px-3.5 py-3 transition focus-within:border-brand/60" style={{ ["--d" as string]: "40ms" }}>
+      <label className="rise flex items-center gap-2.5 rounded-2xl paper px-3.5 py-3 transition focus-within:bg-brand-soft" style={{ ["--d" as string]: "40ms" }}>
         <Search className="h-4 w-4 text-ink-3" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("searchStock", L)} className="w-full bg-transparent outline-none placeholder:text-ink-3" />
       </label>
@@ -88,7 +88,7 @@ export function InventoryList({ rows, initialStatus, lang: L = "en" }: { rows: I
             key={f.id}
             onClick={() => setFilter(f.id)}
             className={cn(
-              "shrink-0 rounded-full px-3.5 py-1.5 text-sm font-medium transition",
+              "shrink-0 rounded-md px-3.5 py-1.5 text-sm font-medium transition",
               filter === f.id ? "bg-navy text-white shadow-sm" : "paper text-ink-2 hover:bg-surface-2",
             )}
           >

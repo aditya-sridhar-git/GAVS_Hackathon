@@ -6,6 +6,7 @@ import type {
   CreditEntry,
   DealStatus,
   Distributor,
+  JointProposal,
   Listing,
   MarketDeal,
   Order,
@@ -100,6 +101,13 @@ export interface Store {
    * still `expectId` (null = none). False when someone else changed it first.
    */
   setDealTransport(id: string, transport: TransportBooking, expectId: string | null): Promise<boolean>;
+
+  /** Joint orders. Writes go through lib/joint.ts only. Open or recent proposals, newest first. */
+  listJointProposals(): Promise<JointProposal[]>;
+  getJointProposal(id: string): Promise<JointProposal | null>;
+  addJointProposal(p: JointProposal): Promise<void>;
+  /** Compare-and-set: applies only if the row is still at `expectVersion`, and bumps the version. */
+  updateJointProposal(id: string, patch: Partial<JointProposal>, expectVersion: number): Promise<boolean>;
 
   addAgentRun(run: AgentRun): Promise<void>;
   listAgentRuns(shopId: string, limit?: number): Promise<AgentRun[]>;

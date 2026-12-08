@@ -259,7 +259,7 @@ function VehicleRow({ v, selected, help, onPick }: { v: VehicleQuote; selected: 
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2 font-medium">
           {v.label}
-          {v.recommended && <span className="rounded-full bg-good-soft px-2 py-0.5 text-[10px] font-semibold text-good-text">Best fit</span>}
+          {v.recommended && <span className="rounded-md bg-good-soft px-2 py-0.5 text-[10px] font-semibold text-good-text">Best fit</span>}
         </span>
         <span className="block truncate text-xs text-ink-3">{v.fits ? `Up to ${v.max_kg} kg · ${v.hint} · pickup in ~${v.pickup_min} min` : `Too small · carries up to ${v.max_kg} kg`}</span>
       </span>

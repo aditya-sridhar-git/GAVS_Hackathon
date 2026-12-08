@@ -20,6 +20,11 @@ function supabaseUrl(): string {
 export function getStore(): Store {
   if (!g.__dukaanStore) {
     g.__dukaanStore = supabaseConfigured() ? new SupabaseStore(supabaseUrl(), process.env.SUPABASE_SERVICE_ROLE_KEY!.trim()) : new MemoryStore();
+  } else if (process.env.NODE_ENV !== "production") {
+    // The store outlives hot reloads (that's how in-memory data survives), but its class is
+    // reloaded: give the kept instance the current class's methods, so new methods exist.
+    const Current = g.__dukaanStore.constructor.name === SupabaseStore.name ? SupabaseStore : MemoryStore;
+    if (Object.getPrototypeOf(g.__dukaanStore) !== Current.prototype) Object.setPrototypeOf(g.__dukaanStore, Current.prototype);
   }
   return g.__dukaanStore;
 }
