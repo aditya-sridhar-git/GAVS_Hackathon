@@ -19,7 +19,8 @@ async function withDrafts() {
 }
 const pending = async (store: MemoryStore) => (await buildSnapshot(store, "shop-sharma"))!.pending.length;
 
-describe("WhatsApp/Telegram approvals", () => {
+// Each case rebuilds the demo seed (~0.5s), so these run long when the whole suite shares the CPU.
+describe("WhatsApp/Telegram approvals", { timeout: 20_000 }, () => {
   it("only a bare YES/NO (or button tap) decides drafts; normal sentences don't", async () => {
     for (const text of ["Haan Maggi khatam ho gaya", "ok thanks", "Ha bhai 20 bacha", "Nahi, Parle-G nahi bacha", "no idea", "yesterday"]) {
       const { store, shop } = await withDrafts();

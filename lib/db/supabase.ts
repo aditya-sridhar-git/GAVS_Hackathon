@@ -151,8 +151,8 @@ export class SupabaseStore implements Store {
   async addBill(b: Parameters<Store["addBill"]>[0]) {
     await this.insert("bills", [b]);
   }
-  async listBills(shopId: string) {
-    const { data, error } = await this.db.from("bills").select("*").eq("shop_id", shopId).order("created_at", { ascending: false }).limit(50);
+  async listBills(shopId: string, limit = 50) {
+    const { data, error } = await this.db.from("bills").select("*").eq("shop_id", shopId).order("created_at", { ascending: false }).limit(limit);
     if (error) throw new Error(error.message);
     return data ?? [];
   }
@@ -163,9 +163,14 @@ export class SupabaseStore implements Store {
   async addCredit(c: Parameters<Store["addCredit"]>[0]) {
     await this.insert("credit_ledger", c);
   }
+  async deleteCredit(shopId: string, id: string) {
+    const { data, error } = await this.db.from("credit_ledger").delete().eq("shop_id", shopId).eq("id", id).select("id");
+    if (error) throw new Error(`credit_ledger: ${error.message}`);
+    return (data ?? []).length > 0;
+  }
 
-  async listOrders(shopId: string) {
-    const { data, error } = await this.db.from("orders").select("*").eq("shop_id", shopId).order("created_at", { ascending: false }).limit(100);
+  async listOrders(shopId: string, limit = 100) {
+    const { data, error } = await this.db.from("orders").select("*").eq("shop_id", shopId).order("created_at", { ascending: false }).limit(limit);
     if (error) throw new Error(error.message);
     return (data ?? []) as Order[];
   }
@@ -366,6 +371,50 @@ export class SupabaseStore implements Store {
     return `bills/${path}`;
   }
 
+  /** Storage paths are saved as "bills/<path>"; the storage API wants them without the bucket. */
+  private async removeImages(paths: string[]) {
+    const keys = paths.map((p) => p.replace(/^bills\//, ""));
+    for (let i = 0; i < keys.length; i += 500) {
+      const { error } = await this.db.storage.from("bills").remove(keys.slice(i, i + 500));
+      if (error) throw new Error(`storage: ${error.message}`);
+    }
+  }
+  async deleteShopAccount(id: string) {
+    const { data: photos, error } = await this.db.from("bills").select("image_path").eq("shop_id", id).not("image_path", "is", null);
+    if (error) throw new Error(`bills: ${error.message}`);
+    await this.removeImages((photos ?? []).map((b: { image_path: string }) => b.image_path));
+    const { error: ue } = await this.db.from("upi_id_changes").delete().eq("owner_kind", "shop").eq("owner_id", id);
+    if (ue) throw new Error(`upi_id_changes: ${ue.message}`);
+    // Every other table cascades from shops (see supabase/migrations).
+    const { error: se } = await this.db.from("shops").delete().eq("id", id).eq("is_demo", false);
+    if (se) throw new Error(`shops: ${se.message}`);
+  }
+  async deletePorterAccount(id: string) {
+    const { error: ue } = await this.db.from("upi_id_changes").delete().eq("owner_kind", "porter").eq("owner_id", id);
+    if (ue) throw new Error(`upi_id_changes: ${ue.message}`);
+    // app_users.porter_id cascades.
+    const { error } = await this.db.from("porters").delete().eq("id", id);
+    if (error) throw new Error(`porters: ${error.message}`);
+  }
+  async purgeAgentRuns(before: string) {
+    const { count, error } = await this.db.from("agent_runs").delete({ count: "exact" }).lt("created_at", before);
+    if (error) throw new Error(`agent_runs: ${error.message}`);
+    return count ?? 0;
+  }
+  async purgeBillPhotos(before: string) {
+    let n = 0;
+    for (;;) {
+      const { data, error } = await this.db.from("bills").select("id,image_path").lt("created_at", before).not("image_path", "is", null).limit(500);
+      if (error) throw new Error(`bills: ${error.message}`);
+      const rows = (data ?? []) as { id: string; image_path: string }[];
+      if (!rows.length) return n;
+      await this.removeImages(rows.map((r) => r.image_path));
+      const { error: ue } = await this.db.from("bills").update({ image_path: null }).in("id", rows.map((r) => r.id));
+      if (ue) throw new Error(`bills: ${ue.message}`);
+      n += rows.length;
+    }
+  }
+
   async resetDemo(data: SeedData) {
     const { data: demoRows, error } = await this.db.from("shops").select("id").eq("is_demo", true);
     if (error) throw new Error(`resetDemo: ${error.message}`);
@@ -466,7 +515,7 @@ export class SupabaseStore implements Store {
   private schemaOk = false;
   async checkSchema() {
     if (this.schemaOk) return;
-    const a = await this.db.from("shops").select("id,is_demo,link_code,link_code_expires,lat,lng,market_radius_km,share_insights,upi_id,upi_updated_at").limit(1);
+    const a = await this.db.from("shops").select("id,is_demo,link_code,link_code_expires,lat,lng,market_radius_km,share_insights,upi_id,upi_updated_at,privacy_notice_version,privacy_consent_at").limit(1);
     if (a.error) throw new Error(`schema: ${a.error.message}`);
     const b = await this.db.from("app_users").select("id").limit(1);
     if (b.error) throw new Error(`schema: ${b.error.message}`);

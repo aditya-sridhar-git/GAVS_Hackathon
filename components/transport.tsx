@@ -225,7 +225,7 @@ function TransportSheet({ url, bookUrl, onClose }: { url: string; bookUrl: strin
                         <div className="min-w-0">
                           <div className="truncate font-medium">{p.name}</div>
                           <div className="truncate text-xs text-ink-3">
-                            {VEHICLE_LABEL[p.vehicle]} · {p.vehicle_number}
+                            {VEHICLE_LABEL[p.vehicle]}
                             {p.km_to_pickup !== null ? ` · ${p.km_to_pickup} km away` : ""}
                           </div>
                         </div>

@@ -142,6 +142,12 @@ export default async function Home() {
           See plans <ArrowRight className="h-4 w-4" />
         </Link>
       </section>
+
+      <footer className="mono mt-10 flex flex-wrap gap-x-5 gap-y-2 text-[11px] text-ink-3">
+        <Link href="/privacy" className="underline underline-offset-2 hover:text-ink">Privacy notice</Link>
+        <Link href="/pricing" className="underline underline-offset-2 hover:text-ink">Pricing</Link>
+        <Link href="/compare" className="underline underline-offset-2 hover:text-ink">Why Saathi</Link>
+      </footer>
     </main>
   );
 }
@@ -157,7 +163,7 @@ function SetupNeeded() {
           Run <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">supabase/migrations/0001_init.sql</code>, then{" "}
           <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">0002_accounts.sql</code> and{" "}
           <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">0003_marketplace.sql</code> through{" "}
-          <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">0008_joint_orders.sql</code>, in order (skip any you&apos;ve already run)
+          <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink">0010_privacy.sql</code>, in order (skip any you&apos;ve already run)
         </li>
         <li>Reload this page</li>
       </ol>

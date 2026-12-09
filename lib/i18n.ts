@@ -290,6 +290,7 @@ const dict = {
   st_language: { en: "Language", hi: "भाषा" },
   st_neighbours: { en: "Work with neighbour shops", hi: "पड़ोसी दुकानों के साथ काम करें" },
   st_neighboursHint: { en: "Joint orders and the neighbour market. Nearby shops see your listings and which items you sell, never amounts, sales or khata.", hi: "साझा ऑर्डर और पड़ोसी बाज़ार। पास की दुकानें आपकी लिस्टिंग और आप कौन सा सामान बेचते हैं, यह देखती हैं; रकम, बिक्री या खाता कभी नहीं।" },
+  st_ownerName: { en: "Your name", hi: "आपका नाम" },
   st_share: { en: "Share anonymised demand with distributors", hi: "डिस्ट्रीब्यूटर के साथ गुमनाम मांग साझा करें" },
   st_shareHint: { en: "Your expected sales per item for the next week are added to an area total that distributors and brands can see. Only shown when at least 3 shops in your area share, never your shop's name, khata or prices. Off unless you turn it on.", hi: "अगले हफ़्ते की आपकी अनुमानित बिक्री इलाके के कुल में जोड़ी जाती है, जिसे डिस्ट्रीब्यूटर और ब्रांड देख सकते हैं। तभी दिखती है जब इलाके की कम से कम 3 दुकानें साझा करें; आपकी दुकान का नाम, खाता या दाम कभी नहीं। जब तक आप चालू न करें, बंद रहता है।" },
   st_shareDemo: { en: "Demo shops always share, so the distributor page has data to show.", hi: "डेमो दुकानें हमेशा साझा करती हैं, ताकि डिस्ट्रीब्यूटर पेज पर डेटा दिखे।" },

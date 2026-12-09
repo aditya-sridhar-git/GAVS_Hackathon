@@ -159,13 +159,16 @@ export async function runAgent(input: AgentInput): Promise<AgentOutput> {
   }
   if (!text) text = "Sorry, I couldn't finish that. Please try asking in a simpler way.";
 
+  // Senders not linked to the shop (strangers trying the demo bot) were never given the notice:
+  // answer them, but keep only which tools ran, not what they said or what came back.
+  const stranger = input.readOnly === true;
   await input.store.addAgentRun({
     id: uid("run"),
     shop_id: input.shopId,
     channel: input.channel,
-    input: truncate(input.message || "(media)", 500),
-    steps,
-    output: truncate(text, 2000),
+    input: stranger ? "(unlinked sender: not stored)" : truncate(input.message || "(media)", 500),
+    steps: stranger ? steps.map((s) => ({ tool: s.tool, args: {}, result: "" })) : steps,
+    output: stranger ? "(not stored)" : truncate(text, 2000),
     created_at: now.toISOString(),
   });
 

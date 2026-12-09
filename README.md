@@ -52,12 +52,14 @@ With no keys set it runs on in-memory demo data (three Koramangala kiranas with 
 
 ## Deploy to Vercel
 
-1. **Supabase**: create a project, then open SQL Editor and run [0001_init.sql](supabase/migrations/0001_init.sql) followed by [0002_accounts.sql](supabase/migrations/0002_accounts.sql), [0003_marketplace.sql](supabase/migrations/0003_marketplace.sql) [0004_transport.sql](supabase/migrations/0004_transport.sql), [0005_telegram.sql](supabase/migrations/0005_telegram.sql), [0006_insights_consent.sql](supabase/migrations/0006_insights_consent.sql), [0007_wa_window.sql](supabase/migrations/0007_wa_window.sql), [0008_joint_orders.sql](supabase/migrations/0008_joint_orders.sql) and [0009_upi_payments.sql](supabase/migrations/0009_upi_payments.sql) (UPI payments and porter accounts). Copy the project URL and the service-role (secret) key.
+1. **Supabase**: create a project, then open SQL Editor and run [0001_init.sql](supabase/migrations/0001_init.sql) followed by [0002_accounts.sql](supabase/migrations/0002_accounts.sql), [0003_marketplace.sql](supabase/migrations/0003_marketplace.sql) [0004_transport.sql](supabase/migrations/0004_transport.sql), [0005_telegram.sql](supabase/migrations/0005_telegram.sql), [0006_insights_consent.sql](supabase/migrations/0006_insights_consent.sql), [0007_wa_window.sql](supabase/migrations/0007_wa_window.sql), [0008_joint_orders.sql](supabase/migrations/0008_joint_orders.sql), [0009_upi_payments.sql](supabase/migrations/0009_upi_payments.sql) (UPI payments and porter accounts) and [0010_privacy.sql](supabase/migrations/0010_privacy.sql) (consent records for the DPDP Act). Copy the project URL and the service-role (secret) key.
 2. **Gemini**: create an API key at https://aistudio.google.com/apikey.
 3. **Vercel**: import the GitHub repo (framework: Next.js, no build settings needed). Add the environment variables:
    - `GEMINI_API_KEY`; optionally `GEMINI_MODEL` (default `gemini-3.8-flash`) and `GEMINI_FALLBACK_MODELS`
    - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (server-only; never prefix with `NEXT_PUBLIC_`)
-   - `CRON_SECRET` (any long random string; Vercel Cron sends it automatically)
+   - `CRON_SECRET` (any long random string; Vercel Cron sends it automatically). It protects the morning brief and the daily retention job.
+   - `PRIVACY_CONTACT_EMAIL` (and optionally `PRIVACY_CONTACT_NAME`): shown on `/privacy` as the grievance contact. Required before real users sign up; see [docs/DPDP.md](docs/DPDP.md).
+   - For data kept in India: `GOOGLE_CLOUD_PROJECT` (+ `GOOGLE_CLOUD_LOCATION`, default `asia-south1`, and `GOOGLE_APPLICATION_CREDENTIALS_JSON`) to run Gemini on Vertex AI instead of an API key. If you stay on `GEMINI_API_KEY`, use a paid-tier key.
    - `SESSION_SECRET` (any long random string; signs login cookies)
 4. Deploy. The first visit seeds the demo shops.
 5. **WhatsApp (optional)**: in the Twilio Console, open Messaging → Try it out → WhatsApp sandbox. Set "When a message comes in" to `https://<app>.vercel.app/api/whatsapp` (POST). Add `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_WHATSAPP_FROM` in Vercel, then save the owner's number in the app's Settings and join the sandbox from that phone.

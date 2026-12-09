@@ -22,6 +22,9 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
         </div>
         {footer && <div className="mt-6 text-center text-sm text-ink-3">{footer}</div>}
       </div>
+      <Link href="/privacy" className="mono text-center text-[11px] text-ink-3 underline underline-offset-2">
+        Privacy notice
+      </Link>
     </main>
   );
 }

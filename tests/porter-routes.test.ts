@@ -14,6 +14,7 @@ vi.mock("@/lib/session", () => ({
 }));
 
 import { POST as signup } from "@/app/api/auth/signup-porter/route";
+import { NOTICE_VERSION } from "@/lib/privacy";
 import { POST as job } from "@/app/api/porter/jobs/[id]/route";
 import { PATCH as setUpi } from "@/app/api/porter/upi/route";
 import { getStore } from "@/lib/db";
@@ -27,7 +28,7 @@ const NOW = new Date("2026-11-18T06:00:00Z");
 const noRoute = (async () => new Response("down", { status: 503 })) as unknown as typeof fetch;
 const req = (body: unknown, method = "POST") => new Request("http://x/api", { method, headers: { "content-type": "application/json", "x-forwarded-for": "10.1.1.1" }, body: JSON.stringify(body) });
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
-const form = { username: "ravi_auto", password: "long enough pw", name: "Ravi Kumar", phone: "9845012345", vehicle: "three_wheeler", vehicle_number: "KA01AB1234", pincode: "560095", lat: 12.9352, lng: 77.6245, service_radius_km: 5, upi: "ravi.porter@demoupi" };
+const form = { username: "ravi_auto", password: "long enough pw", name: "Ravi Kumar", phone: "9845012345", vehicle: "three_wheeler", vehicle_number: "KA01AB1234", pincode: "560095", lat: 12.9352, lng: 77.6245, service_radius_km: 5, upi: "ravi.porter@demoupi", consent: true, adult: true };
 
 beforeEach(async () => {
   const store = new MemoryStore();
@@ -62,6 +63,17 @@ describe("porter sign-up", () => {
     expect((await signup(req(form))).status).toBe(409);
     expect((await signup(req({ ...form, username: "other_one", pincode: "12" }))).status).toBe(400);
     expect((await signup(req({ ...form, username: "third_one", vehicle: "rocket" }))).status).toBe(400);
+  });
+
+  it("needs consent to the privacy notice and an 18+ declaration, and records the notice version", async () => {
+    const noConsent = await signup(req({ ...form, consent: false }));
+    expect(noConsent.status).toBe(400);
+    expect((await noConsent.json()).error).toMatch(/privacy notice/);
+    expect((await signup(req({ ...form, adult: undefined }))).status).toBe(400);
+    expect(await getStore().findUserByUsername("ravi_auto")).toBeNull();
+    const p = await signedUp();
+    expect(p.privacy_notice_version).toBe(NOTICE_VERSION);
+    expect(p.privacy_consent_at).toBeTruthy();
   });
 });
 

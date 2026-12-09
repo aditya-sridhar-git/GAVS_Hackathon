@@ -7,19 +7,21 @@ import { t } from "@/lib/i18n";
 import { api } from "./actions";
 import { Badge, Card, SectionTitle, btn, input } from "./ui";
 import { UpiSettings } from "./upi-settings";
+import { YourData } from "./your-data";
 
 type Lang = "en" | "hi";
 const MAX_BUDGET = 10_000_000;
 
 interface Props {
-  shop: { name: string; cash_budget: number; language: "en" | "hi"; open_to_joint_orders: boolean; share_insights: boolean; lat: number | null; lng: number | null; market_radius_km: number };
+  shop: { name: string; owner_name: string; cash_budget: number; language: "en" | "hi"; open_to_joint_orders: boolean; share_insights: boolean; lat: number | null; lng: number | null; market_radius_km: number };
   account: { username: string | null; is_demo: boolean; owner_phone: string | null; telegram_linked: boolean };
   status: { store: "memory" | "supabase"; gemini: boolean; whatsapp: boolean; telegram: boolean; canReset: boolean };
   distributors: { name: string; visits: string; returns: boolean }[];
   upi: { id: string | null; updated_at: string | null };
+  khata: { customer: string; entries: number; balance: number }[];
 }
 
-export function SettingsForm({ shop, account, status, distributors, upi }: Props) {
+export function SettingsForm({ shop, account, status, distributors, upi, khata }: Props) {
   // The saved language, so the page doesn't switch mid-edit while the dropdown changes.
   const lang: Lang = shop.language;
   const router = useRouter();
@@ -32,8 +34,8 @@ export function SettingsForm({ shop, account, status, distributors, upi }: Props
     setMsg(null);
     try {
       // Demo shops' consent is fixed on the server; don't send it.
-      const { share_insights, ...rest } = form;
-      await api("/api/settings", { method: "PATCH", body: { ...rest, ...(account.is_demo ? {} : { share_insights }), shop_name: form.name } });
+      const { share_insights, owner_name, ...rest } = form;
+      await api("/api/settings", { method: "PATCH", body: { ...rest, ...(account.is_demo ? {} : { share_insights, owner_name }), shop_name: form.name } });
       setMsg({ ok: true, text: t("st_saved", lang) });
       router.refresh();
     } catch (e) {
@@ -53,6 +55,12 @@ export function SettingsForm({ shop, account, status, distributors, upi }: Props
             <label className="block text-sm">
               <span className="font-medium">{t("st_shopName", lang)}</span>
               <input value={form.name} onChange={(e) => { setMsg(null); setForm({ ...form, name: e.target.value }); }} className={input + " mt-1.5"} />
+            </label>
+          )}
+          {!account.is_demo && (
+            <label className="block text-sm">
+              <span className="font-medium">{t("st_ownerName", lang)}</span>
+              <input value={form.owner_name} onChange={(e) => { setMsg(null); setForm({ ...form, owner_name: e.target.value }); }} className={input + " mt-1.5"} autoComplete="name" />
             </label>
           )}
           <label className="block text-sm">
@@ -109,6 +117,8 @@ export function SettingsForm({ shop, account, status, distributors, upi }: Props
       <TelegramLink linked={account.telegram_linked} configured={status.telegram} lang={lang} />
 
       <WhatsAppLink phone={account.owner_phone} configured={status.whatsapp} lang={lang} />
+
+      <YourData lang={lang} isDemo={account.is_demo} khata={khata} />
 
       <Card>
         <SectionTitle>{t("st_suppliers", lang)}</SectionTitle>

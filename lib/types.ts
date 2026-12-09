@@ -46,6 +46,9 @@ export interface Shop {
    * Separate from open_to_joint_orders and off by default (supabase/migrations/0006_insights_consent.sql).
    */
   share_insights?: boolean;
+  /** Privacy notice version the owner agreed to at sign-up, and when (DPDP s.6). Migration 0010. */
+  privacy_notice_version?: string | null;
+  privacy_consent_at?: string | null;
   /** Shop location, used to find neighbours within `market_radius_km`. Null = fall back to the pincode cluster. */
   lat: number | null;
   lng: number | null;
@@ -96,6 +99,9 @@ export interface Porter {
   /** Bookable. False until the login is saved, or when the porter pauses. */
   active: boolean;
   created_at: string;
+  /** Privacy notice version the porter agreed to at sign-up, and when (DPDP s.6). Migration 0010. */
+  privacy_notice_version?: string | null;
+  privacy_consent_at?: string | null;
 }
 
 export interface Distributor {

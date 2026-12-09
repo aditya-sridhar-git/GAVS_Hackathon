@@ -3,6 +3,7 @@ import { DealPayments } from "@/components/deal-payments";
 import { PorterJobActions } from "@/components/porter-jobs";
 import { Badge, Card, Empty, SectionTitle } from "@/components/ui";
 import { UpiSettings } from "@/components/upi-settings";
+import { YourData } from "@/components/your-data";
 import { getStore } from "@/lib/db";
 import { paymentPanels } from "@/lib/payment-panels";
 import { paymentsForDeal } from "@/lib/payments";
@@ -64,6 +65,7 @@ export default async function PorterHome() {
         ))
       )}
       <UpiSettings name={porter.name} upiId={porter.upi_id} updatedAt={porter.upi_updated_at} locked={false} lang="en" endpoint="/api/porter/upi" />
+      <YourData lang="en" isDemo={false} khata={null} />
     </>
   );
 }

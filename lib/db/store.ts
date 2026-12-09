@@ -91,12 +91,16 @@ export interface Store {
   addEvents(events: StockEvent[]): Promise<void>;
 
   addBill(bill: Bill): Promise<void>;
-  listBills(shopId: string): Promise<Bill[]>;
+  /** Newest first. Capped for screens; pass a higher `limit` for a full export. */
+  listBills(shopId: string, limit?: number): Promise<Bill[]>;
 
   listCredit(shopId: string): Promise<CreditEntry[]>;
   addCredit(entries: CreditEntry[]): Promise<void>;
+  /** Removes one khata entry of this shop (a customer's correction or erasure). False if not found. */
+  deleteCredit(shopId: string, id: string): Promise<boolean>;
 
-  listOrders(shopId: string): Promise<Order[]>;
+  /** Newest first. Capped for screens; pass a higher `limit` for a full export. */
+  listOrders(shopId: string, limit?: number): Promise<Order[]>;
   getOrder(id: string): Promise<Order | null>;
   addOrder(order: Order): Promise<void>;
   updateOrder(id: string, patch: Partial<Order>, expectStatus?: OrderStatus): Promise<boolean>;
@@ -151,6 +155,19 @@ export interface Store {
 
   addAgentRun(run: AgentRun): Promise<void>;
   listAgentRuns(shopId: string, limit?: number): Promise<AgentRun[]>;
+
+  /**
+   * Erases a real (non-demo) shop and everything that belongs to it: login, records, khata,
+   * bot logs, bill photos, listings, deals and their payments. lib/account.ts checks first that
+   * nothing is still open with another party.
+   */
+  deleteShopAccount(shopId: string): Promise<void>;
+  /** Erases a porter and their login. lib/account.ts scrubs their details from shops' records first. */
+  deletePorterAccount(porterId: string): Promise<void>;
+  /** Retention: deletes bot logs older than `before` (ISO). Returns how many went. */
+  purgeAgentRuns(before: string): Promise<number>;
+  /** Retention: deletes original bill photos older than `before` (ISO), keeping what was read from them. */
+  purgeBillPhotos(before: string): Promise<number>;
 
   /** Replaces the demo shops' data only. Real shops and accounts are never touched. */
   resetDemo(data: SeedData): Promise<void>;

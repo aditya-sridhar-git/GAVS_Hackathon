@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { directionsBetween } from "@/lib/directions";
 import type { Shop } from "@/lib/types";
 
@@ -8,6 +8,10 @@ const shop = (id: string, lat: number | null, lng: number | null): Shop => ({
 });
 
 describe("directions", () => {
+  // Road routing is opt-in (it sends coordinates to the routing server).
+  beforeAll(() => void (process.env.OSRM_URL = "https://osrm.test"));
+  afterAll(() => void delete process.env.OSRM_URL);
+
   it("uses the road route when the router answers", async () => {
     const fake = (async () =>
       Response.json({ code: "Ok", routes: [{ distance: 1830, duration: 290, geometry: { coordinates: [[77.619, 12.9346], [77.622, 12.937], [77.626, 12.94]] } }] })) as unknown as typeof fetch;
@@ -35,5 +39,16 @@ describe("directions", () => {
     const d = await directionsBetween(shop("e", 12.9, 77.6), shop("f", null, null));
     expect(d.path).toHaveLength(0);
     expect(d.google_url).toContain("destination=Shop+f%2C+Koramangala%2C+560095");
+  });
+});
+
+describe("directions without a routing server", () => {
+  it("never sends coordinates anywhere and falls back to a straight line", async () => {
+    delete process.env.OSRM_URL;
+    let called = false;
+    const spy = (async () => ((called = true), Response.json({}))) as unknown as typeof fetch;
+    const d = await directionsBetween(shop("x", 12.9, 77.6), shop("y", 12.95, 77.65), spy);
+    expect(called).toBe(false);
+    expect(d.routed).toBe(false);
   });
 });

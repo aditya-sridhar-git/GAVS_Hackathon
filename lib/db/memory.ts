@@ -122,8 +122,11 @@ export class MemoryStore implements Store {
   async addBill(b: Parameters<Store["addBill"]>[0]) {
     this.d.bills.push(b);
   }
-  async listBills(shopId: string) {
-    return this.d.bills.filter((x) => x.shop_id === shopId).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  async listBills(shopId: string, limit?: number) {
+    return this.d.bills
+      .filter((x) => x.shop_id === shopId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, limit);
   }
 
   async listCredit(shopId: string) {
@@ -132,11 +135,17 @@ export class MemoryStore implements Store {
   async addCredit(c: Parameters<Store["addCredit"]>[0]) {
     this.d.credit.push(...c);
   }
+  async deleteCredit(shopId: string, id: string) {
+    const before = this.d.credit.length;
+    this.d.credit = this.d.credit.filter((c) => !(c.shop_id === shopId && c.id === id));
+    return this.d.credit.length < before;
+  }
 
-  async listOrders(shopId: string) {
+  async listOrders(shopId: string, limit?: number) {
     return this.d.orders
       .filter((x) => x.shop_id === shopId)
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, limit)
       .map((o) => structuredClone(o));
   }
   async getOrder(id: string) {
@@ -276,6 +285,55 @@ export class MemoryStore implements Store {
       .filter((x) => x.shop_id === shopId)
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .slice(0, limit);
+  }
+
+  async deleteShopAccount(id: string) {
+    const shop = this.d.shops.find((s) => s.id === id);
+    if (!shop || shop.is_demo) return;
+    // Mirrors the database's "on delete cascade" from shops.
+    const own = <T extends { shop_id?: string | null }>(rows: T[]) => rows.filter((r) => r.shop_id !== id);
+    const deals = new Set(this.d.deals.filter((x) => x.seller_shop_id === id || x.buyer_shop_id === id).map((x) => x.id));
+    const payments = new Set((this.d.payments ?? []).filter((p) => deals.has(p.deal_id) || p.payer_shop_id === id).map((p) => p.id));
+    Object.assign(this.d, {
+      shops: this.d.shops.filter((s) => s.id !== id),
+      distributors: own(this.d.distributors),
+      batches: own(this.d.batches),
+      events: own(this.d.events),
+      bills: own(this.d.bills),
+      credit: own(this.d.credit),
+      orders: own(this.d.orders),
+      aliases: this.d.aliases.filter((a) => a.shop_id !== id),
+      customSkus: own(this.d.customSkus),
+      listings: this.d.listings.filter((l) => l.seller_shop_id !== id),
+      deals: this.d.deals.filter((x) => !deals.has(x.id)),
+      runs: this.d.runs.filter((r) => r.shop_id !== id),
+      joint: (this.d.joint ?? []).filter((p) => p.shop_id !== id),
+      payments: (this.d.payments ?? []).filter((p) => !payments.has(p.id)),
+      paymentEvents: (this.d.paymentEvents ?? []).filter((e) => !payments.has(e.payment_id)),
+      paymentReports: (this.d.paymentReports ?? []).filter((r) => !payments.has(r.payment_id)),
+      upiChanges: (this.d.upiChanges ?? []).filter((c) => !(c.owner_kind === "shop" && c.owner_id === id)),
+      users: this.d.users.filter((u) => u.shop_id !== id),
+    });
+  }
+  async deletePorterAccount(id: string) {
+    this.d.porters = (this.d.porters ?? []).filter((p) => p.id !== id);
+    this.d.users = this.d.users.filter((u) => u.porter_id !== id);
+    this.d.upiChanges = (this.d.upiChanges ?? []).filter((c) => !(c.owner_kind === "porter" && c.owner_id === id));
+  }
+  async purgeAgentRuns(before: string) {
+    const n = this.d.runs.length;
+    this.d.runs = this.d.runs.filter((r) => r.created_at >= before);
+    return n - this.d.runs.length;
+  }
+  async purgeBillPhotos(before: string) {
+    let n = 0;
+    for (const b of this.d.bills) {
+      if (b.image_path && b.created_at < before) {
+        b.image_path = null;
+        n++;
+      }
+    }
+    return n;
   }
 
   async resetDemo(data: SeedData) {

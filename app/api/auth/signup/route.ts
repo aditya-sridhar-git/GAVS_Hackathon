@@ -2,6 +2,7 @@ import { z } from "zod";
 import { clusterFromPincode, hashPassword, regionFromPincode, validatePassword, validateUsername } from "@/lib/auth";
 import { ensureSeeded, getStore } from "@/lib/db";
 import { errorResponse } from "@/lib/http";
+import { NOTICE_VERSION } from "@/lib/privacy";
 import { clientIp, isLimited, recordHit } from "@/lib/rate-limit";
 import { setSession } from "@/lib/session";
 import type { Category, Distributor, Shop } from "@/lib/types";
@@ -27,6 +28,9 @@ const Body = z.object({
   language: z.enum(["en", "hi"], "Pick a language"),
   lat: z.number().min(-90, LOC_ERR).max(90, LOC_ERR).nullable().optional(),
   lng: z.number().min(-180, LOC_ERR).max(180, LOC_ERR).nullable().optional(),
+  // DPDP s.6 consent to the notice, and s.9: accounts are for adults only.
+  consent: z.literal(true, "Agree to the privacy notice to continue"),
+  adult: z.literal(true, "Dukaan Saathi accounts are for people aged 18 or over"),
   suppliers: z
     .array(z.object({ type: z.enum(["fmcg", "snacks", "dairy", "wholesale"]), name: z.string().trim().max(80).optional(), visit_days: z.array(z.number().int().min(0).max(6)).max(7) }))
     .max(8)
@@ -58,7 +62,8 @@ export async function POST(req: Request) {
       cluster_id: clusterFromPincode(b.pincode),
       cash_budget: b.cash_budget,
       language: b.language,
-      open_to_joint_orders: true,
+      // Neighbour sharing starts only when the owner turns it on in Settings.
+      open_to_joint_orders: false,
       lat: b.lat ?? null,
       lng: b.lng ?? null,
       market_radius_km: 3,
@@ -66,6 +71,8 @@ export async function POST(req: Request) {
       link_code: null,
       link_code_expires: null,
       created_at: now,
+      privacy_notice_version: NOTICE_VERSION,
+      privacy_consent_at: now,
     };
     const distributors: Distributor[] = b.suppliers.map((s) => {
       const t = SUPPLIER_TEMPLATES[s.type];
@@ -99,7 +106,7 @@ export async function POST(req: Request) {
     if (e instanceof z.ZodError) {
       // Field messages above are written for owners; anything else (e.g. the supplier list) gets a plain fallback.
       const issue = e.issues[0];
-      const friendly = issue && ["owner_name", "shop_name", "locality", "pincode", "cash_budget", "language", "lat", "lng"].includes(String(issue.path[0]));
+      const friendly = issue && ["owner_name", "shop_name", "locality", "pincode", "cash_budget", "language", "lat", "lng", "consent", "adult"].includes(String(issue.path[0]));
       return Response.json({ error: friendly ? issue.message : "Something in the form looks wrong. Check it and try again." }, { status: 400 });
     }
     return errorResponse(e);

@@ -34,6 +34,8 @@ export function SignupWizard() {
     cash_budget: 15000,
     language: "en" as "en" | "hi",
   });
+  const [consent, setConsent] = useState(false);
+  const [adult, setAdult] = useState(false);
   const [loc, setLoc] = useState<{ lat: number; lng: number } | null>(null);
   const [locState, setLocState] = useState<"idle" | "busy" | "failed">("idle");
   const locate = () => {
@@ -55,6 +57,8 @@ export function SignupWizard() {
     if (step === 0) {
       if (!/^[a-z0-9_.]{3,32}$/.test(f.username)) return "Username: 3–32 lowercase letters, numbers, _ or .";
       if (f.password.length < 8) return "Password must be at least 8 characters";
+      if (!adult) return "Dukaan Saathi accounts are for people aged 18 or over";
+      if (!consent) return "Agree to the privacy notice to continue";
     }
     if (step === 1) {
       if (!f.owner_name.trim()) return "Enter your name";
@@ -75,6 +79,8 @@ export function SignupWizard() {
       await api("/api/auth/signup", {
         body: {
           ...f,
+          consent,
+          adult,
           lat: loc?.lat ?? null,
           lng: loc?.lng ?? null,
           suppliers: (Object.entries(suppliers) as [SupplierType, number[] | null][]).filter(([, d]) => d).map(([type, visit_days]) => ({ type, visit_days })),
@@ -133,6 +139,7 @@ export function SignupWizard() {
                   <div key={n} className={cn("h-1 flex-1 rounded-full", f.password.length >= n ? "bg-brand" : "bg-surface-3")} />
                 ))}
               </div>
+              <ConsentBoxes consent={consent} setConsent={setConsent} adult={adult} setAdult={setAdult} />
             </>
           )}
 
@@ -257,6 +264,28 @@ export function SignupWizard() {
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+/** DPDP s.6 consent and the s.9 age declaration, shared by the shop and porter sign-ups. */
+export function ConsentBoxes({ consent, setConsent, adult, setAdult }: { consent: boolean; setConsent: (v: boolean) => void; adult: boolean; setAdult: (v: boolean) => void }) {
+  return (
+    <div className="space-y-2.5 pt-1 text-sm">
+      <label className="flex items-start gap-2.5">
+        <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--brand)]" />
+        <span>I am 18 or older.</span>
+      </label>
+      <label className="flex items-start gap-2.5">
+        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--brand)]" />
+        <span>
+          I&apos;ve read the{" "}
+          <a href="/privacy" target="_blank" rel="noopener" className="font-medium underline underline-offset-2">
+            privacy notice
+          </a>{" "}
+          and agree to Dukaan Saathi using my data as it describes. I can withdraw by deleting my account in Settings.
+        </span>
+      </label>
     </div>
   );
 }

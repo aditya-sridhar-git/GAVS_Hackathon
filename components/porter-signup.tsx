@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { VEHICLE_LABELS } from "@/lib/vehicles";
 import { api } from "./actions";
+import { ConsentBoxes } from "./signup-wizard";
 import { btn, input } from "./ui";
 
 /** Sign-up for delivery drivers. Every field is checked again on the server. */
@@ -14,6 +15,8 @@ export function PorterSignup() {
   const [loc, setLoc] = useState<{ lat: number; lng: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [consent, setConsent] = useState(false);
+  const [adult, setAdult] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setError(null);
     setF({ ...f, [k]: k === "service_radius_km" ? Number(e.target.value) : e.target.value });
@@ -31,10 +34,12 @@ export function PorterSignup() {
       className="space-y-3"
       onSubmit={async (e) => {
         e.preventDefault();
+        if (!adult) return setError("Dukaan Saathi accounts are for people aged 18 or over");
+        if (!consent) return setError("Agree to the privacy notice to continue");
         setBusy(true);
         setError(null);
         try {
-          await api("/api/auth/signup-porter", { body: { ...f, lat: loc?.lat ?? null, lng: loc?.lng ?? null } });
+          await api("/api/auth/signup-porter", { body: { ...f, consent, adult, lat: loc?.lat ?? null, lng: loc?.lng ?? null } });
           router.push("/porter");
           router.refresh();
         } catch (err) {
@@ -84,6 +89,7 @@ export function PorterSignup() {
       {field("UPI ID for delivery fees (optional)", <input className={input + " mono"} value={f.upi} onChange={set("upi")} maxLength={100} placeholder="yourname@bank" autoCapitalize="none" />, "Shops pay your fee straight to this. You can add it later.")}
       {field("Username", <input className={input} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value.toLowerCase() })} required autoComplete="username" autoCapitalize="none" maxLength={32} />)}
       {field("Password", <input className={input} type="password" value={f.password} onChange={set("password")} required minLength={8} autoComplete="new-password" />, "At least 8 characters")}
+      <ConsentBoxes consent={consent} setConsent={setConsent} adult={adult} setAdult={setAdult} />
       <button className={btn.primary + " w-full"} disabled={busy}>
         {busy && <Loader2 className="h-4 w-4 animate-spin" />} Create porter account
       </button>

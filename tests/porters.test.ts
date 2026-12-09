@@ -109,7 +109,9 @@ describe("porters a shop can book", () => {
     const seller = (await store.getShop("shop-sharma"))!;
     const [o] = await porterOptions(store, seller, 60, 1.2);
     expect(o.fare).toEqual(fareFor(vehicleOf("three_wheeler"), 1.2, false));
-    expect(o).toMatchObject({ name: "Ravi Kumar", vehicle: "three_wheeler", vehicle_number: "KA01AB1234" });
+    expect(o).toMatchObject({ name: "Ravi Kumar", vehicle: "three_wheeler" });
+    // Not shown until the porter is booked.
+    expect(o).not.toHaveProperty("vehicle_number");
     expect(JSON.stringify(o)).not.toMatch(/demoupi|98450/);
   });
 });

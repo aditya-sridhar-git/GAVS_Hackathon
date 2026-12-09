@@ -30,7 +30,12 @@ export interface Directions {
   google_url: string;
 }
 
-const OSRM = process.env.OSRM_URL || "https://router.project-osrm.org";
+/**
+ * Road routing server. Off unless OSRM_URL is set: routing sends shop and porter coordinates to
+ * that server, so it must be one you run or have a data agreement with (not the public demo).
+ * Without it, directions fall back to a straight line plus the Google Maps link.
+ */
+const osrm = () => process.env.OSRM_URL?.trim() || null;
 const cache = new Map<string, { path: [number, number][]; distance_km: number; duration_min: number }>();
 
 export function shopPoint(s: Shop): Point | null {
@@ -53,8 +58,10 @@ export async function roadRoute(a: Point, b: Point, fetchImpl: typeof fetch = fe
   const key = [a.lat, a.lng, b.lat, b.lng].map((n) => n.toFixed(5)).join(",");
   const hit = cache.get(key);
   if (hit) return hit;
+  const base = osrm();
+  if (!base) return null;
   try {
-    const url = `${OSRM}/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`;
+    const url = `${base}/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`;
     const res = await fetchImpl(url, { signal: AbortSignal.timeout(6000), headers: { "User-Agent": "dukaan-saathi" } });
     if (!res.ok) return null;
     const data = (await res.json()) as { code?: string; routes?: { distance: number; duration: number; geometry: { coordinates: [number, number][] } }[] };

@@ -105,7 +105,7 @@ const faqs = [
   ["What does “all inclusive” mean?", "₹300 covers the bot, every message, voice note and photo, the morning brief and GST. No per-message charges, no add-ons."],
   ["Can I stay on Free?", "Yes, forever. Free has the whole stock assistant in the app. Pro adds Saathi on WhatsApp & Telegram."],
   ["How do I pay?", "UPI AutoPay monthly or yearly. Cancel any time from Settings; you drop back to Free and keep all your data."],
-  ["Is my shop's data sold?", "No. Distributors only see anonymised totals from shops that opted in, and never for fewer than 3 shops in a pincode."],
+  ["Is my shop's data sold?", "No. Distributors only see anonymised totals from shops that opted in, and never for fewer than 3 shops in a pincode. You can download or delete all your data any time from Settings → Your data."],
 ];
 
 // Illustrative unit economics at the Pro price. Costs are planning estimates.

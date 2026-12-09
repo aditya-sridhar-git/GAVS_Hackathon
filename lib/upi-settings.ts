@@ -62,6 +62,10 @@ const PW_TRIES = 5;
 const PW_WINDOW_MS = 15 * 60_000;
 
 /** The account's password again. Wrong guesses count per account; after 5, wait 15 minutes. */
+export async function checkAccountPassword(userId: string, hash: string, password: string): Promise<void> {
+  return checkPassword(userId, hash, password);
+}
+
 async function checkPassword(userId: string, hash: string, password: string): Promise<void> {
   const key = `upi-password:${userId}`;
   if (isLimited(key, PW_TRIES, PW_WINDOW_MS)) throw new GuardrailError("Too many wrong passwords. Wait 15 minutes and try again.", "not_allowed");

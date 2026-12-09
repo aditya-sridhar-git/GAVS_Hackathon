@@ -5,13 +5,27 @@ import type { z } from "zod";
 
 let client: GoogleGenAI | null = null;
 
+/**
+ * Vertex AI (GOOGLE_CLOUD_PROJECT set) keeps prompts in a chosen Google Cloud region, India's
+ * asia-south1 by default, under Google Cloud's data terms, which don't use them for training.
+ * Otherwise the Gemini API key is used: use a paid-tier key in production, since the unpaid
+ * tier's terms let Google use prompts (bill photos, khata, voice notes) to improve its products.
+ */
+function vertexConfig() {
+  const project = process.env.GOOGLE_CLOUD_PROJECT?.trim();
+  if (!project) return null;
+  const json = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON?.trim();
+  return { vertexai: true as const, project, location: process.env.GOOGLE_CLOUD_LOCATION?.trim() || "asia-south1", ...(json ? { googleAuthOptions: { credentials: JSON.parse(json) } } : {}) };
+}
+
 export function geminiConfigured(): boolean {
-  return !!process.env.GEMINI_API_KEY;
+  return !!process.env.GEMINI_API_KEY || !!process.env.GOOGLE_CLOUD_PROJECT;
 }
 
 export function gemini(): GoogleGenAI {
-  if (!process.env.GEMINI_API_KEY) throw new PublicError("AI isn't set up on this server (GEMINI_API_KEY is missing).");
-  client ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  const vertex = vertexConfig();
+  if (!vertex && !process.env.GEMINI_API_KEY) throw new PublicError("AI isn't set up on this server (GEMINI_API_KEY is missing).");
+  client ??= new GoogleGenAI(vertex ?? { apiKey: process.env.GEMINI_API_KEY });
   return client;
 }
 

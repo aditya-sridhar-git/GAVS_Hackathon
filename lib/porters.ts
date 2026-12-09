@@ -26,6 +26,8 @@ export interface PorterSignup {
   lng?: number | null;
   service_radius_km?: number;
   upi?: string;
+  /** The privacy notice version agreed to (set by the sign-up route once consent is given). */
+  privacy_notice_version?: string;
 }
 
 const bad = (message: string) => new PublicError(message, 400);
@@ -81,6 +83,7 @@ export async function registerPorter(store: Store, input: PorterSignup, now: Dat
     upi_updated_at: upi_id ? at : null,
     active: false,
     created_at: at,
+    ...(input.privacy_notice_version ? { privacy_notice_version: input.privacy_notice_version, privacy_consent_at: at } : {}),
   };
   await store.createPorter(porter);
   const user: AppUser = { id: uid("usr"), username, password_hash: await hashPassword(input.password), shop_id: null, porter_id: porter.id, created_at: at };
@@ -94,12 +97,11 @@ export async function registerPorter(store: Store, input: PorterSignup, now: Dat
   return { porter: { ...porter, active: true }, user };
 }
 
-/** A porter a shop can book for a deal: enough to choose, but no phone or UPI ID until booked. */
+/** A porter a shop can book for a deal: enough to choose, but no phone, vehicle number or UPI ID until booked. */
 export interface PorterOption {
   porter_id: string;
   name: string;
   vehicle: VehicleType;
-  vehicle_number: string;
   fare: FareBreakdown;
   /** From the porter's base to the pickup, when both have a location. */
   km_to_pickup: number | null;
@@ -120,7 +122,7 @@ export async function porterOptions(store: Store, seller: Shop, weightKg: number
     const km = located ? haversineKm({ lat: p.lat!, lng: p.lng! }, { lat: seller.lat!, lng: seller.lng! }) : null;
     const serves = km !== null ? km <= Number(p.service_radius_km) : p.pincode === seller.pincode || p.cluster_id === seller.cluster_id;
     if (!serves) continue;
-    out.push({ porter_id: p.id, name: p.name, vehicle: p.vehicle, vehicle_number: p.vehicle_number, fare: fareFor(v, distanceKm, false), km_to_pickup: km === null ? null : Math.round(km * 10) / 10 });
+    out.push({ porter_id: p.id, name: p.name, vehicle: p.vehicle, fare: fareFor(v, distanceKm, false), km_to_pickup: km === null ? null : Math.round(km * 10) / 10 });
   }
   return out.sort((a, b) => (a.km_to_pickup ?? 99) - (b.km_to_pickup ?? 99) || a.fare.total - b.fare.total);
 }
