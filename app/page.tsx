@@ -26,13 +26,19 @@ export default async function Home() {
 
   return (
     <main className="mx-auto max-w-6xl px-4 pb-20 pt-6">
-      <header className="relative z-30 flex items-center gap-2.5">
+      <header className="relative z-30 flex items-center gap-2.5 whitespace-nowrap">
         <span className="grid h-9 w-9 place-items-center rounded-md bg-ink font-display text-sm text-[var(--brand)]">DS</span>
         <span className="font-display text-lg font-black uppercase tracking-tight">
           Dukaan <span className="border-2 border-ink bg-brand px-1">Saathi</span>
         </span>
-        <Link href="/insights" className="mono ml-auto inline-flex items-center gap-1.5 rounded-md border-2 border-transparent px-2.5 py-1.5 text-xs font-bold text-ink transition hover:border-ink hover:bg-brand sm:px-3" aria-label="For distributors">
-          <BarChart3 className="h-4 w-4" /> <span className="hidden sm:inline">For distributors</span>
+        <Link href="/compare" className="mono hidden sm:ml-auto items-center rounded-md border-2 border-transparent px-2.5 py-1.5 text-xs font-bold text-ink transition hover:border-ink hover:bg-brand sm:inline-flex sm:px-3">
+          Why Saathi
+        </Link>
+        <Link href="/pricing" className="mono ml-auto sm:ml-0 inline-flex items-center rounded-md border-2 border-transparent px-2.5 py-1.5 text-xs font-bold text-ink transition hover:border-ink hover:bg-brand sm:px-3">
+          Pricing
+        </Link>
+        <Link href="/insights" className="mono inline-flex items-center gap-1.5 rounded-md border-2 border-transparent px-2.5 py-1.5 text-xs font-bold text-ink transition hover:border-ink hover:bg-brand sm:px-3" aria-label="For distributors">
+          <BarChart3 className="h-4 w-4" /> <span className="hidden lg:inline">For distributors</span>
         </Link>
         <Link href="/login" className="btn-glow mono inline-flex items-center rounded-md px-4 py-1.5 text-xs font-bold transition">
           Log in
@@ -123,6 +129,18 @@ export default async function Home() {
             {store.kind === "memory" && <p className="mt-4 text-xs text-ink-3">Demo mode: data resets on restart.</p>}
           </Tilt>
         </div>
+      </section>
+
+      {/* Pricing teaser */}
+      <section className="mt-6 khata flex flex-col gap-5 rounded-md p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+        <div>
+          <span className="mono text-xs font-bold text-[var(--brand)]">Pricing</span>
+          <h2 className="mt-2 text-2xl font-black uppercase sm:text-3xl">Free in the app. ₹300/month for the bot.</h2>
+          <p className="mono mt-2 text-xs text-ink-2">Saathi Pro: WhatsApp &amp; Telegram, morning brief, YES-to-approve. All inclusive.</p>
+        </div>
+        <Link href="/pricing" className="btn-glow inline-flex shrink-0 items-center gap-2 rounded-md px-6 py-3.5 font-bold text-brand-ink">
+          See plans <ArrowRight className="h-4 w-4" />
+        </Link>
       </section>
     </main>
   );
