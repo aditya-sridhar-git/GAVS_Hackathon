@@ -63,11 +63,23 @@ async function ensureDemoListings(store: Store, demoIds: string[]): Promise<void
   await g.__dukaanListings;
 }
 
+/**
+ * Stores already known to have their demo shops and listings. Demo shops are only ever updated
+ * in place (reset upserts them, nothing deletes them), so once seen they stay: later requests
+ * skip the shops-table read that this check would otherwise cost on every page and message.
+ */
+const seeded = new WeakSet<Store>();
+
 /** Makes sure the demo shops (and a few market listings) exist. Real shops are never touched. */
 export async function ensureSeeded(store: Store = getStore()): Promise<void> {
+  if (seeded.has(store)) return;
   await store.checkSchema();
   const demos = (await store.listShops()).filter((s) => s.is_demo);
-  if (demos.length) return ensureDemoListings(store, demos.map((s) => s.id));
+  if (demos.length) {
+    await ensureDemoListings(store, demos.map((s) => s.id));
+    if (g.__dukaanListingsOk) seeded.add(store);
+    return;
+  }
   g.__dukaanSeeding ??= (async () => {
     // seedDemo is safe across instances: only one seeds, the rest wait for it.
     if ((await store.seedDemo(generateSeed())) === "busy") return waitForDemo(store);

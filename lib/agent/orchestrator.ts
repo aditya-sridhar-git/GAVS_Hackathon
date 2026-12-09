@@ -1,6 +1,6 @@
 import "server-only";
 import type { Content, Part } from "@google/genai";
-import { generate, geminiConfigured } from "../ai/gemini";
+import { agentThinking, generate, geminiConfigured } from "../ai/gemini";
 import type { Store } from "../db/store";
 import { composeBrief } from "../brief";
 import { buildSnapshot } from "../snapshot";
@@ -126,6 +126,7 @@ export async function runAgent(input: AgentInput): Promise<AgentOutput> {
             systemInstruction: systemPrompt(shop, input.channel, now),
             tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
             temperature: 0.3,
+            thinkingConfig: agentThinking(),
           },
         },
         started + HARD_DEADLINE_MS,

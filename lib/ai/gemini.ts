@@ -1,6 +1,6 @@
 import "server-only";
 import { PublicError } from "../errors";
-import { GoogleGenAI, type GenerateContentParameters, type GenerateContentResponse, type Part } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, type GenerateContentParameters, type GenerateContentResponse, type Part, type ThinkingConfig } from "@google/genai";
 import type { z } from "zod";
 
 let client: GoogleGenAI | null = null;
@@ -54,13 +54,23 @@ export async function generate(
     const remaining = deadline - Date.now();
     // Gemini rejects request deadlines under 10s (400 INVALID_ARGUMENT), so don't start one.
     if (remaining < MIN_CALL_MS) break;
-    try {
-      const res = await gemini().models.generateContent({
+    const call = (config: GenerateContentParameters["config"]) =>
+      gemini().models.generateContent({
         ...params,
         model: models[i],
         // A busy model can accept a request and then stall; cap each attempt.
-        config: { ...params.config, httpOptions: { ...params.config?.httpOptions, timeout: Math.min(CALL_TIMEOUT_MS, remaining) } },
+        config: { ...config, httpOptions: { ...config?.httpOptions, timeout: Math.min(CALL_TIMEOUT_MS, deadline - Date.now()) } },
       });
+    try {
+      let res: GenerateContentResponse;
+      try {
+        res = await call(params.config);
+      } catch (e) {
+        // A model that doesn't support the requested thinking setting rejects it: ask again without it.
+        if (!params.config?.thinkingConfig || transient(e) || !/thinking/i.test(e instanceof Error ? e.message : String(e)) || deadline - Date.now() < MIN_CALL_MS) throw e;
+        const { thinkingConfig: _drop, ...rest } = params.config;
+        res = await call(rest);
+      }
       cooldown.delete(models[i]);
       return res;
     } catch (e) {
@@ -80,6 +90,18 @@ const COOLDOWN_MS = 60_000;
 const MIN_CALL_MS = 10_000;
 const CALL_TIMEOUT_MS = Math.max(MIN_CALL_MS, Number(process.env.GEMINI_TIMEOUT_MS) || 20_000);
 const cooldown = new Map<string, number>();
+
+/**
+ * How much the chat agent lets the model think before answering. Each agent step is a separate
+ * model call, so unlimited thinking adds seconds per step. GEMINI_THINKING_LEVEL overrides
+ * (minimal, low, medium, high), and "off" leaves it to the model's default.
+ */
+export function agentThinking(): ThinkingConfig | undefined {
+  const v = (process.env.GEMINI_THINKING_LEVEL || "low").trim().toUpperCase();
+  if (v === "OFF") return undefined;
+  const level = (Object.values(ThinkingLevel) as string[]).includes(v) ? (v as ThinkingLevel) : ThinkingLevel.LOW;
+  return { thinkingLevel: level };
+}
 
 export function mediaPart(base64: string, mimeType: string): Part {
   return { inlineData: { data: base64, mimeType } };

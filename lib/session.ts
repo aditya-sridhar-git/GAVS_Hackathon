@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { SESSION_TTL_DAYS, signSession, verifySession } from "./auth";
 import { ensureSeeded, getStore } from "./db";
 import type { PaymentActor, Porter, Shop } from "./types";
@@ -25,7 +26,12 @@ export async function clearSession(): Promise<void> {
   (await cookies()).delete(SESSION_COOKIE);
 }
 
-export async function currentShop(): Promise<Shop | null> {
+/**
+ * The session's shop. Wrapped in React's cache so the shop layout and the page it renders
+ * share one lookup per request instead of each querying the database (route handlers aren't
+ * rendered by React, so there it simply runs each time).
+ */
+export const currentShop = cache(async (): Promise<Shop | null> => {
   const session = verifySession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!session || session.k === "porter") return null;
   const store = getStore();
@@ -37,7 +43,7 @@ export async function currentShop(): Promise<Shop | null> {
   if (!session.u) return null;
   const user = await store.getUser(session.u);
   return user && user.shop_id === shop.id ? shop : null;
-}
+});
 
 /** The logged-in porter: the session's login must be that porter's own. */
 export async function currentPorter(): Promise<Porter | null> {
